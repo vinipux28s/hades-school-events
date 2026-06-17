@@ -4,11 +4,11 @@ on:
   push:
     branches: [ "main" ]
     paths:
-      - 'api/**'
-      - 'worker/**'
-      - 'docker-compose.yml'
-      - 'api.Dockerfile'
-      - 'worker.Dockerfile'
+      - 'school-events-app/api/**'
+      - 'school-events-app/worker/**'
+      - 'school-events-app/docker-compose.yml'
+      - 'school-events-app/api.Dockerfile'
+      - 'school-events-app/worker.Dockerfile'
 
 jobs:
   deploy:
