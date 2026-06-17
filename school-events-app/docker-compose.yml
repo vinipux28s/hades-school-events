@@ -1,0 +1,43 @@
+version: '3.8'
+services:
+  redis:
+    image: redis:alpine
+    container_name: school-events-redis
+    restart: always
+    networks:
+      - school-events-net
+
+  api:
+    build: .
+    dockerfile: api.Dockerfile
+    container_name: school-events-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - ConnectionStrings__DefaultConnection=Host=central-db;Database=events_db;Username=user;Password=password
+      - Redis__ConnectionString=school-events-redis:6379
+    networks:
+      - school-events-net
+      - shared-network
+    depends_on:
+      - redis
+
+  worker:
+    build: .
+    dockerfile: worker.Dockerfile
+    container_name: school-events-worker
+    restart: unless-stopped
+    environment:
+      - ConnectionStrings__DefaultConnection=Host=central-db;Database=events_db;Username=user;Password=password
+      - Redis__ConnectionString=school-events-redis:6379
+    networks:
+      - school-events-net
+      - shared-network
+    depends_on:
+      - redis
+
+networks:
+  school-events-net:
+    driver: bridge
+  shared-network:
+    external: true

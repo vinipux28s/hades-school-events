@@ -1,0 +1,52 @@
+# Build outputs
+bin/
+obj/
+out/
+dist/
+publish/
+
+# .NET / Visual Studio
+.vs/
+*.user
+*.userosscache
+*.suo
+*.rsuser
+*.sln.docstates
+*.DotSettings.user
+
+# Rider / JetBrains
+.idea/
+
+# NuGet
+packages/
+*.nupkg
+*.snupkg
+
+# Test / coverage
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+
+# Logs and runtime files
+*.log
+*.pid
+*.pid.lock
+*.seed
+
+# Local environment overrides
+.env
+.env.*
+appsettings.Local.json
+appsettings.*.local.json
+
+# Docker
+docker-compose.override.yml
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor swap files
+*.swp
+*.swo
