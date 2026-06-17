@@ -8,8 +8,9 @@ services:
       - school-events-net
 
   api:
-    build: .
-    dockerfile: api.Dockerfile
+    build: 
+      context: .
+      dockerfile: api.Dockerfile
     container_name: school-events-api
     restart: unless-stopped
     env_file: .env
@@ -23,8 +24,9 @@ services:
       - redis
 
   worker:
-    build: .
-    dockerfile: worker.Dockerfile
+    build: 
+      context: .
+      dockerfile: worker.Dockerfile
     container_name: school-events-worker
     restart: unless-stopped
     env_file: .env
