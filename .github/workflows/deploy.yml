@@ -3,36 +3,27 @@ name: Deploy Backend
 on:
   push:
     branches: [ "main" ]
-    paths:
-      - 'school-events-app/api/**'
-      - 'school-events-app/worker/**'
-      - 'school-events-app/docker-compose.yml'
-      - 'school-events-app/api.Dockerfile'
-      - 'school-events-app/worker.Dockerfile'
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Copy files to VM
-        uses: appleboy/scp-action@master
-        with:
-          host: ${{ secrets.VM_HOST }}
-          username: ${{ secrets.VM_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: "."
-          target: "/root/projects/hades-aibest-2026"
-
-      - name: Rebuild and Restart
+      - name: SSH and Pull Code
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
+            # Navigate to your project folder
             cd /root/projects/hades-aibest-2026
-            docker compose build api worker
-            docker compose up -d api worker
-            docker image prune -f # Clean up old images
+            
+            # Pull latest changes
+            git pull origin main
+            
+            # Rebuild and restart containers
+            # This handles the build, creation, and cleanup of old images
+            docker compose up -d --build
+            
+            # Optional: remove unused images to save disk space
+            docker image prune -f
