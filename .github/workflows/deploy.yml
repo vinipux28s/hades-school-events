@@ -3,6 +3,12 @@ name: Deploy Backend
 on:
   push:
     branches: [ "main" ]
+    paths:
+      - "school-events-app/api/**"
+      - "school-events-app/worker/**"
+      - "school-events-app/api.Dockerfile"
+      - "school-events-app/worker.Dockerfile"
+      - "school-events-app/docker-compose.yml"
 
 jobs:
   deploy:
