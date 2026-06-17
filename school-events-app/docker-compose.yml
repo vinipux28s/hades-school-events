@@ -14,7 +14,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      - ConnectionStrings__DefaultConnection=Host=central-db;Database=events_db;Username=user;Password=password
+      - ConnectionStrings__DefaultConnection=Host=${DB_HOST};Database=${DB_NAME};Username=${DB_USER};Password=${DB_PASS}
       - Redis__ConnectionString=school-events-redis:6379
     networks:
       - school-events-net
@@ -27,8 +27,9 @@ services:
     dockerfile: worker.Dockerfile
     container_name: school-events-worker
     restart: unless-stopped
+    env_file: .env
     environment:
-      - ConnectionStrings__DefaultConnection=Host=central-db;Database=events_db;Username=user;Password=password
+      - ConnectionStrings__DefaultConnection=Host=${DB_HOST};Database=${DB_NAME};Username=${DB_USER};Password=${DB_PASS}
       - Redis__ConnectionString=school-events-redis:6379
     networks:
       - school-events-net
