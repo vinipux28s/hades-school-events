@@ -10,6 +10,8 @@ services:
     build: 
       context: .
       dockerfile: api.Dockerfile
+    expose:
+      - 1234
     container_name: school-events-api
     restart: unless-stopped
     env_file: .env
