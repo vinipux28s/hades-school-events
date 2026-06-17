@@ -16,7 +16,7 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
             # Navigate to your project folder
-            cd /root/projects/hades-aibest-2026
+            cd /root/projects/hades-aibest-2026/school-events-app
             
             # Pull latest changes
             git pull origin main
