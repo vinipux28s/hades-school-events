@@ -15,15 +15,17 @@ jobs:
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
+            set -euo pipefail
+
             # Navigate to your project folder
             cd /root/projects/hades-aibest-2026/school-events-app
-            
-            # Pull latest changes
-            git pull origin main
-            
-            # Rebuild and restart containers
-            # This handles the build, creation, and cleanup of old images
+
+            # Force the server checkout to match the deployment branch.
+            git fetch origin main
+            git reset --hard origin/main
+
+            # Rebuild and restart containers.
             docker compose up -d --build
-            
-            # Optional: remove unused images to save disk space
+
+            # Remove unused images to save disk space.
             docker image prune -f
