@@ -1,5 +1,5 @@
 import { FormEvent, MouseEvent, useEffect, useMemo, useState } from "react";
-import { onOpenUrl } from "@tauri-apps/plugin-deep-link";
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
 
@@ -53,9 +53,8 @@ function App() {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-
-    onOpenUrl((urls) => {
-      const authUrl = urls.find((url) => url.startsWith("hades-app://auth"));
+    const consumeUrls = (urls: string[] | null | undefined) => {
+      const authUrl = urls?.find((url) => url.startsWith("hades-app://auth"));
       if (!authUrl) {
         return;
       }
@@ -69,11 +68,25 @@ function App() {
       persistAuth(nextAuth);
       setAuth(nextAuth);
       navigate("/");
-    }).then((handler) => {
-      unlisten = handler;
-    }).catch(() => {
-      unlisten = undefined;
-    });
+    };
+
+    getCurrent()
+      .then((urls) => {
+        consumeUrls(urls);
+      })
+      .catch(() => {
+        // Startup deep links are optional.
+      });
+
+    onOpenUrl((urls) => {
+      consumeUrls(urls);
+    })
+      .then((handler) => {
+        unlisten = handler;
+      })
+      .catch(() => {
+        unlisten = undefined;
+      });
 
     return () => unlisten?.();
   }, []);
