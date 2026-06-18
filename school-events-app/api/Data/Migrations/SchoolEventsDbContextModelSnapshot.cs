@@ -198,7 +198,7 @@ namespace api.Data.Migrations
 
                     b.ToTable("user_identities", null, t =>
                         {
-                            t.HasCheckConstraint("CK_UserIdentities_ProviderShape", "(\"Provider\" = 'Local' AND \"PasswordHash\" IS NOT NULL AND \"ProviderSubject\" IS NULL)\nOR\n(\"Provider\" IN ('Google', 'GitHub') AND \"ProviderSubject\" IS NOT NULL AND \"PasswordHash\" IS NULL)");
+                            t.HasCheckConstraint("CK_UserIdentities_ProviderShape", "(\"Provider\" = 'Local' AND \"PasswordHash\" IS NOT NULL AND \"ProviderSubject\" IS NULL)\r\nOR\r\n(\"Provider\" IN ('Google', 'GitHub') AND \"ProviderSubject\" IS NOT NULL AND \"PasswordHash\" IS NULL)");
                         });
                 });
 
