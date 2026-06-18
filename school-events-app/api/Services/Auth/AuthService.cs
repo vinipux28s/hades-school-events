@@ -132,15 +132,16 @@ public sealed class AuthService(
         }
 
         var state = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var authorizationUrl = BuildAuthorizationUrl(provider, callbackUri, state);
+        var authorizationRequest = BuildAuthorizationUrl(provider, platform, callbackUri, state);
         var statePayload = new OAuthStatePayload(
             platform,
             provider,
+            authorizationRequest.ClientId,
             userAgent,
             ipAddress,
             _timeProvider.GetUtcNow());
 
-        return StoreStateAndReturnChallengeAsync(state, statePayload, authorizationUrl, cancellationToken);
+        return StoreStateAndReturnChallengeAsync(state, statePayload, authorizationRequest.AuthorizationUrl, cancellationToken);
     }
 
     private async Task<ExternalChallengeResponse> StoreStateAndReturnChallengeAsync(
@@ -181,6 +182,7 @@ public sealed class AuthService(
             request.Provider,
             request.Code,
             request.CallbackUri,
+            statePayload,
             cancellationToken);
 
         var now = _timeProvider.GetUtcNow();
@@ -239,7 +241,7 @@ public sealed class AuthService(
                 HttpStatusCode.Conflict);
         }
 
-        user.Identities.Add(new UserIdentity
+        var newIdentity = new UserIdentity
         {
             Id = Guid.NewGuid(),
             UserId = user.Id,
@@ -247,7 +249,9 @@ public sealed class AuthService(
             ProviderSubject = externalIdentity.ProviderSubject,
             LinkedAtUtc = now,
             LastSignInAtUtc = now
-        });
+        };
+
+        _dbContext.UserIdentities.Add(newIdentity);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -286,31 +290,26 @@ public sealed class AuthService(
         return payload;
     }
 
-    private string BuildAuthorizationUrl(IdentityProvider provider, string callbackUri, string state)
+    private AuthorizationRequest BuildAuthorizationUrl(
+        IdentityProvider provider,
+        ClientPlatform platform,
+        string callbackUri,
+        string state)
     {
         return provider switch
         {
-            IdentityProvider.Google => QueryHelpers.AddQueryString(
-                "https://accounts.google.com/o/oauth2/v2/auth",
-                new Dictionary<string, string?>
-                {
-                    ["client_id"] = _externalAuthOptions.Google.ClientId,
-                    ["redirect_uri"] = callbackUri,
-                    ["response_type"] = "code",
-                    ["scope"] = GoogleScope,
-                    ["state"] = state,
-                    ["access_type"] = "offline",
-                    ["prompt"] = "select_account"
-                }),
-            IdentityProvider.GitHub => QueryHelpers.AddQueryString(
-                "https://github.com/login/oauth/authorize",
-                new Dictionary<string, string?>
-                {
-                    ["client_id"] = _externalAuthOptions.GitHub.ClientId,
-                    ["redirect_uri"] = callbackUri,
-                    ["scope"] = GitHubScope,
-                    ["state"] = state
-                }),
+            IdentityProvider.Google => BuildGoogleAuthorizationRequest(platform, callbackUri, state),
+            IdentityProvider.GitHub => new AuthorizationRequest(
+                QueryHelpers.AddQueryString(
+                    "https://github.com/login/oauth/authorize",
+                    new Dictionary<string, string?>
+                    {
+                        ["client_id"] = _externalAuthOptions.GitHub.ClientId,
+                        ["redirect_uri"] = callbackUri,
+                        ["scope"] = GitHubScope,
+                        ["state"] = state
+                    }),
+                _externalAuthOptions.GitHub.ClientId),
             _ => throw new AuthException("Unsupported identity provider.", HttpStatusCode.BadRequest)
         };
     }
@@ -319,11 +318,17 @@ public sealed class AuthService(
         IdentityProvider provider,
         string code,
         string callbackUri,
+        OAuthStatePayload statePayload,
         CancellationToken cancellationToken)
     {
         return provider switch
         {
-            IdentityProvider.Google => await ExchangeGoogleCodeAsync(code, callbackUri, cancellationToken),
+            IdentityProvider.Google => await ExchangeGoogleCodeAsync(
+                code,
+                callbackUri,
+                statePayload.ClientId,
+                statePayload.Platform,
+                cancellationToken),
             IdentityProvider.GitHub => await ExchangeGitHubCodeAsync(code, callbackUri, cancellationToken),
             _ => throw new AuthException("Unsupported identity provider.", HttpStatusCode.BadRequest)
         };
@@ -332,19 +337,32 @@ public sealed class AuthService(
     private async Task<ExternalIdentityPayload> ExchangeGoogleCodeAsync(
         string code,
         string callbackUri,
+        string clientId,
+        ClientPlatform platform,
         CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(clientId))
+        {
+            throw new AuthException("Missing Google OAuth client identifier.", HttpStatusCode.BadRequest);
+        }
+
         var client = _httpClientFactory.CreateClient(AuthHttpClientNames.Google);
+        var payload = new Dictionary<string, string>
+        {
+            ["client_id"] = clientId,
+            ["code"] = code,
+            ["grant_type"] = "authorization_code",
+            ["redirect_uri"] = callbackUri
+        };
+
+        if (platform == ClientPlatform.Web)
+        {
+            payload["client_secret"] = _externalAuthOptions.Google.Web.ClientSecret;
+        }
+
         using var tokenResponse = await client.PostAsync(
             "https://oauth2.googleapis.com/token",
-            new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["client_id"] = _externalAuthOptions.Google.ClientId,
-                ["client_secret"] = _externalAuthOptions.Google.ClientSecret,
-                ["code"] = code,
-                ["grant_type"] = "authorization_code",
-                ["redirect_uri"] = callbackUri
-            }),
+            new FormUrlEncodedContent(payload),
             cancellationToken);
 
         if (!tokenResponse.IsSuccessStatusCode)
@@ -469,14 +487,61 @@ public sealed class AuthService(
 
     private static string GetStateCacheKey(string state) => $"{StateCachePrefix}{state}";
 
+    private AuthorizationRequest BuildGoogleAuthorizationRequest(
+        ClientPlatform platform,
+        string callbackUri,
+        string state)
+    {
+        var clientId = GetGoogleClientId(platform);
+
+        return new AuthorizationRequest(
+            QueryHelpers.AddQueryString(
+                "https://accounts.google.com/o/oauth2/v2/auth",
+                new Dictionary<string, string?>
+                {
+                    ["client_id"] = clientId,
+                    ["redirect_uri"] = callbackUri,
+                    ["response_type"] = "code",
+                    ["scope"] = GoogleScope,
+                    ["state"] = state,
+                    ["access_type"] = "offline",
+                    ["prompt"] = "select_account"
+                }),
+            clientId);
+    }
+
+    private string GetGoogleClientId(ClientPlatform platform)
+    {
+        var clientId = platform switch
+        {
+            ClientPlatform.Web => _externalAuthOptions.Google.Web.ClientId,
+            ClientPlatform.Desktop => _externalAuthOptions.Google.Desktop.ClientId,
+            ClientPlatform.Android => _externalAuthOptions.Google.Android.ClientId,
+            ClientPlatform.Ios => _externalAuthOptions.Google.Ios.ClientId,
+            _ => throw new AuthException("Unsupported client platform.", HttpStatusCode.BadRequest)
+        };
+
+        if (string.IsNullOrWhiteSpace(clientId))
+        {
+            throw new AuthException($"Google OAuth is not configured for platform '{platform}'.", HttpStatusCode.BadRequest);
+        }
+
+        return clientId;
+    }
+
     private sealed record ExternalIdentityPayload(
         string ProviderSubject,
         string Email,
         string? DisplayName);
 
+    private sealed record AuthorizationRequest(
+        string AuthorizationUrl,
+        string ClientId);
+
     private sealed record OAuthStatePayload(
         ClientPlatform Platform,
         IdentityProvider Provider,
+        string ClientId,
         string? UserAgent,
         string? IpAddress,
         DateTimeOffset CreatedAtUtc);
