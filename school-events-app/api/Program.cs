@@ -20,6 +20,8 @@ builder.Services.AddControllers();
 builder.Services.AddDbContext<SchoolEventsDbContext>(options =>
 {
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection"));
+    options.ConfigureWarnings(w =>
+        w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
 });
 builder.Services.AddDistributedMemoryCache();
 builder.Services
