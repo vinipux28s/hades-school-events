@@ -37,6 +37,8 @@ coverage/
 # Local environment overrides
 .env
 .env.*
+!client/.env.development
+!client/.env.production
 appsettings.Local.json
 appsettings.*.local.json
 

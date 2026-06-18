@@ -382,7 +382,11 @@ function isTauriRuntime() {
 }
 
 function resolveAuthRuntimeConfig(): AuthRuntimeConfig {
-  const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || "http://localhost:5090";
+  const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (!configuredBaseUrl) {
+    throw new Error("VITE_API_BASE_URL is required.");
+  }
+
   const configuredPlatform = import.meta.env.VITE_AUTH_PLATFORM?.trim().toLowerCase();
   if (configuredPlatform === "web" ||
       configuredPlatform === "desktop" ||
