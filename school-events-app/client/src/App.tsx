@@ -1,5 +1,6 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, MouseEvent, useEffect, useMemo, useState } from "react";
 import { onOpenUrl } from "@tauri-apps/plugin-deep-link";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
 
 type AuthUser = {
@@ -307,6 +308,17 @@ function OAuthButtons() {
     [],
   );
 
+  async function handleOAuthClick(event: MouseEvent<HTMLAnchorElement>, provider: string) {
+    const loginUrl = `${apiBaseUrl}/api/auth/login/${provider}/${platform}`;
+
+    if (!isTauriRuntime()) {
+      return;
+    }
+
+    event.preventDefault();
+    await openUrl(loginUrl);
+  }
+
   return (
     <div className="oauth-grid">
       {providers.map((provider) => (
@@ -314,6 +326,7 @@ function OAuthButtons() {
           className="oauth-button"
           href={`${apiBaseUrl}/api/auth/login/${provider.key}/${platform}`}
           key={provider.key}
+          onClick={(event) => void handleOAuthClick(event, provider.key)}
         >
           {provider.label}
         </a>
@@ -338,6 +351,10 @@ function readStoredAuth(): AuthState {
 
 function persistAuth(auth: AuthState) {
   localStorage.setItem(authStorageKey, JSON.stringify(auth));
+}
+
+function isTauriRuntime() {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 function decodeJwtUser(token: string): AuthUser | null {
