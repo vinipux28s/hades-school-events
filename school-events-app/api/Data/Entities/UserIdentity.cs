@@ -2,13 +2,13 @@ using api.Data.Enums;
 
 namespace api.Data.Entities;
 
-public sealed class AuthenticationMethod
+public sealed class UserIdentity
 {
     public Guid Id { get; set; }
 
     public Guid UserId { get; set; }
 
-    public AuthenticationProvider Provider { get; set; }
+    public IdentityProvider Provider { get; set; }
 
     public string? ProviderSubject { get; set; }
 

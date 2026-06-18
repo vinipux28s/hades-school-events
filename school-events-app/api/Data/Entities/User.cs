@@ -16,7 +16,7 @@ public sealed class User
 
     public DateTimeOffset UpdatedAtUtc { get; set; }
 
-    public ICollection<AuthenticationMethod> AuthenticationMethods { get; set; } = new List<AuthenticationMethod>();
+    public ICollection<UserIdentity> Identities { get; set; } = new List<UserIdentity>();
 
     public ICollection<Booking> Bookings { get; set; } = new List<Booking>();
 

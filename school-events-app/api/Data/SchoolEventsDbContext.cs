@@ -7,7 +7,7 @@ public sealed class SchoolEventsDbContext(DbContextOptions<SchoolEventsDbContext
 {
     public DbSet<User> Users => Set<User>();
 
-    public DbSet<AuthenticationMethod> AuthenticationMethods => Set<AuthenticationMethod>();
+    public DbSet<UserIdentity> UserIdentities => Set<UserIdentity>();
 
     public DbSet<SchoolEvent> Events => Set<SchoolEvent>();
 

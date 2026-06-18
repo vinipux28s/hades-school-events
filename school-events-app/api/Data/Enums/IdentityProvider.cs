@@ -1,8 +1,8 @@
 namespace api.Data.Enums;
 
-public enum AuthenticationProvider
+public enum IdentityProvider
 {
-    Password = 1,
+    Local = 1,
     Google = 2,
     GitHub = 3
 }

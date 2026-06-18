@@ -32,9 +32,9 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasIndex(user => user.Email)
             .IsUnique();
 
-        builder.HasMany(user => user.AuthenticationMethods)
-            .WithOne(authenticationMethod => authenticationMethod.User)
-            .HasForeignKey(authenticationMethod => authenticationMethod.UserId)
+        builder.HasMany(user => user.Identities)
+            .WithOne(userIdentity => userIdentity.User)
+            .HasForeignKey(userIdentity => userIdentity.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasMany(user => user.Bookings)

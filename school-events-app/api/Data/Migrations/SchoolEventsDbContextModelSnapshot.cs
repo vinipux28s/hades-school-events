@@ -23,49 +23,6 @@ namespace api.Data.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "citext");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("api.Data.Entities.AuthenticationMethod", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset?>("LastSignInAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTimeOffset>("LinkedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("PasswordHash")
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
-
-                    b.Property<string>("Provider")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("ProviderSubject")
-                        .HasMaxLength(320)
-                        .HasColumnType("character varying(320)");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Provider", "ProviderSubject")
-                        .IsUnique()
-                        .HasFilter("\"ProviderSubject\" IS NOT NULL");
-
-                    b.HasIndex("UserId", "Provider")
-                        .IsUnique();
-
-                    b.ToTable("authentication_methods", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_AuthenticationMethods_ProviderShape", "(\"Provider\" = 'Password' AND \"PasswordHash\" IS NOT NULL AND \"ProviderSubject\" IS NULL)\nOR\n(\"Provider\" IN ('Google', 'GitHub') AND \"ProviderSubject\" IS NOT NULL AND \"PasswordHash\" IS NULL)");
-                        });
-                });
-
             modelBuilder.Entity("api.Data.Entities.Booking", b =>
                 {
                     b.Property<Guid>("Id")
@@ -104,7 +61,7 @@ namespace api.Data.Migrations
 
                     b.ToTable("bookings", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Bookings_CancellationTimestamp", "(\"Status\" <> 'Cancelled' AND \"CancelledAtUtc\" IS NULL)\nOR\n(\"Status\" = 'Cancelled' AND \"CancelledAtUtc\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_Bookings_CancellationTimestamp", "(\"Status\" <> 'Cancelled' AND \"CancelledAtUtc\" IS NULL)\r\nOR\r\n(\"Status\" = 'Cancelled' AND \"CancelledAtUtc\" IS NOT NULL)");
                         });
                 });
 
@@ -202,15 +159,47 @@ namespace api.Data.Migrations
                     b.ToTable("users", (string)null);
                 });
 
-            modelBuilder.Entity("api.Data.Entities.AuthenticationMethod", b =>
+            modelBuilder.Entity("api.Data.Entities.UserIdentity", b =>
                 {
-                    b.HasOne("api.Data.Entities.User", "User")
-                        .WithMany("AuthenticationMethods")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
 
-                    b.Navigation("User");
+                    b.Property<DateTimeOffset?>("LastSignInAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("LinkedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PasswordHash")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ProviderSubject")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Provider", "ProviderSubject")
+                        .IsUnique()
+                        .HasFilter("\"ProviderSubject\" IS NOT NULL");
+
+                    b.HasIndex("UserId", "Provider")
+                        .IsUnique();
+
+                    b.ToTable("user_identities", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_UserIdentities_ProviderShape", "(\"Provider\" = 'Local' AND \"PasswordHash\" IS NOT NULL AND \"ProviderSubject\" IS NULL)\nOR\n(\"Provider\" IN ('Google', 'GitHub') AND \"ProviderSubject\" IS NOT NULL AND \"PasswordHash\" IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("api.Data.Entities.Booking", b =>
@@ -243,6 +232,17 @@ namespace api.Data.Migrations
                     b.Navigation("Organizer");
                 });
 
+            modelBuilder.Entity("api.Data.Entities.UserIdentity", b =>
+                {
+                    b.HasOne("api.Data.Entities.User", "User")
+                        .WithMany("Identities")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("api.Data.Entities.SchoolEvent", b =>
                 {
                     b.Navigation("Bookings");
@@ -250,9 +250,9 @@ namespace api.Data.Migrations
 
             modelBuilder.Entity("api.Data.Entities.User", b =>
                 {
-                    b.Navigation("AuthenticationMethods");
-
                     b.Navigation("Bookings");
+
+                    b.Navigation("Identities");
 
                     b.Navigation("OrganizedEvents");
                 });
