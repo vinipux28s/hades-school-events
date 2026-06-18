@@ -23,9 +23,7 @@
   },
   "plugins": {
     "deep-link": {
-      "desktop": {
-        "schemes": ["hades-app"]
-      }
+      "schemes": ["hades-app"]
     }
   },
   "bundle": {
