@@ -53,13 +53,12 @@ function App() {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-    const consumeUrls = (urls: string[] | null | undefined) => {
-      const authUrl = urls?.find((url) => url.startsWith("hades-app://auth"));
-      if (!authUrl) {
+    const handleTokenExtraction = (url: string) => {
+      if (!url.startsWith("hades-app://auth")) {
         return;
       }
 
-      const token = new URL(authUrl).searchParams.get("token");
+      const token = new URL(url).searchParams.get("token");
       if (!token) {
         return;
       }
@@ -70,17 +69,22 @@ function App() {
       navigate("/");
     };
 
-    getCurrent()
-      .then((urls) => {
-        consumeUrls(urls);
-      })
-      .catch(() => {
-        // Startup deep links are optional.
+    const initDeepLinks = async () => {
+      const initialUrls = await getCurrent();
+      if (initialUrls && initialUrls.length > 0) {
+        handleTokenExtraction(initialUrls[0]);
+      }
+
+      const detach = await onOpenUrl((urls) => {
+        if (urls && urls.length > 0) {
+          handleTokenExtraction(urls[0]);
+        }
       });
 
-    onOpenUrl((urls) => {
-      consumeUrls(urls);
-    })
+      return detach;
+    };
+
+    initDeepLinks()
       .then((handler) => {
         unlisten = handler;
       })
