@@ -25,7 +25,13 @@
     "deep-link": {
       "desktop": {
         "schemes": ["hades-app"]
-      }
+      },
+      "mobile": [
+        {
+          "scheme": ["hades-app"],
+          "appLink": false
+        }
+      ]
     }
   },
   "bundle": {
