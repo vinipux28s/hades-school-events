@@ -2,12 +2,15 @@ using System.Text;
 using api.Data;
 using api.Data.Entities;
 using api.Options;
+using api.Configuration;
 using api.Services.Auth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+
+DotEnvLoader.LoadNearest(".env");
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -26,21 +29,7 @@ builder.Services
 builder.Services
     .AddOptions<ExternalAuthOptions>()
     .Bind(builder.Configuration.GetSection(ExternalAuthOptions.SectionName))
-    .Validate(options =>
-    {
-        if (string.IsNullOrWhiteSpace(options.Google.ClientId) &&
-            string.IsNullOrWhiteSpace(options.Google.ClientSecret) &&
-            string.IsNullOrWhiteSpace(options.GitHub.ClientId) &&
-            string.IsNullOrWhiteSpace(options.GitHub.ClientSecret))
-        {
-            return true;
-        }
-
-        return !string.IsNullOrWhiteSpace(options.Google.ClientId) &&
-               !string.IsNullOrWhiteSpace(options.Google.ClientSecret) &&
-               !string.IsNullOrWhiteSpace(options.GitHub.ClientId) &&
-               !string.IsNullOrWhiteSpace(options.GitHub.ClientSecret);
-    }, "When external login is enabled, both Google and GitHub credentials must be configured.")
+    .Validate(ExternalAuthOptionsValidation.IsValid, ExternalAuthOptionsValidation.Message)
     .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
@@ -117,4 +106,25 @@ internal sealed class ConfigureJwtBearerOptions(IOptions<JwtOptions> jwtOptions)
             ClockSkew = TimeSpan.FromMinutes(1)
         };
     }
+}
+
+internal static class ExternalAuthOptionsValidation
+{
+    public const string Message =
+        "External auth config is invalid. Google Web requires ClientId and ClientSecret together; Google Desktop, Android, and Ios use only ClientId; GitHub requires ClientId and ClientSecret together.";
+
+    public static bool IsValid(ExternalAuthOptions options)
+    {
+        var googleWebConfigured = HasValue(options.Google.Web.ClientId) || HasValue(options.Google.Web.ClientSecret);
+        if (googleWebConfigured &&
+            (!HasValue(options.Google.Web.ClientId) || !HasValue(options.Google.Web.ClientSecret)))
+        {
+            return false;
+        }
+
+        var githubConfigured = HasValue(options.GitHub.ClientId) || HasValue(options.GitHub.ClientSecret);
+        return !githubConfigured || (HasValue(options.GitHub.ClientId) && HasValue(options.GitHub.ClientSecret));
+    }
+
+    private static bool HasValue(string? value) => !string.IsNullOrWhiteSpace(value);
 }
