@@ -12,7 +12,28 @@ public sealed class ExternalAuthOptions
 
     public int OAuthStateLifetimeMinutes { get; set; } = 10;
 
-    public OAuthProviderOptions Google { get; set; } = new();
+    public GoogleOAuthOptions Google { get; set; } = new();
 
     public OAuthProviderOptions GitHub { get; set; } = new();
+}
+
+public sealed class GoogleOAuthOptions
+{
+    public GoogleWebOAuthOptions Web { get; set; } = new();
+
+    public GoogleClientOptions Desktop { get; set; } = new();
+
+    public GoogleClientOptions Android { get; set; } = new();
+
+    public GoogleClientOptions Ios { get; set; } = new();
+}
+
+public class GoogleClientOptions
+{
+    public string ClientId { get; set; } = string.Empty;
+}
+
+public sealed class GoogleWebOAuthOptions : GoogleClientOptions
+{
+    public string ClientSecret { get; set; } = string.Empty;
 }
