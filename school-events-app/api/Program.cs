@@ -112,7 +112,7 @@ internal sealed class ConfigureJwtBearerOptions(IOptions<JwtOptions> jwtOptions)
 internal static class ExternalAuthOptionsValidation
 {
     public const string Message =
-        "External auth config is invalid. Google Web requires ClientId and ClientSecret together; Google Desktop, Android, and Ios use only ClientId; GitHub requires ClientId and ClientSecret together.";
+        "External auth config is invalid. Google Web requires ClientId and ClientSecret together, and GitHub requires ClientId and ClientSecret together.";
 
     public static bool IsValid(ExternalAuthOptions options)
     {
