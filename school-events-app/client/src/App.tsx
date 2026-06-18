@@ -22,7 +22,7 @@ type AuthState = {
 };
 
 const authStorageKey = "hades.auth";
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080";
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5090";
 const platform = import.meta.env.VITE_AUTH_PLATFORM ?? "web";
 
 function App() {
