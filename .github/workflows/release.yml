@@ -6,6 +6,7 @@ on:
       - main     # Triggers automatically on any push to the main branch
     paths:
       - 'client/**'   # ONLY triggers if files inside your frontend/Tauri app directory change
+    workflow_dispatch:
 
 jobs:
   # Job 1: Compile and package the Windows Desktop Installer
