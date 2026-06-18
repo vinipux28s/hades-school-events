@@ -23,10 +23,15 @@ type AuthState = {
 };
 
 type OAuthPlatform = "web" | "desktop" | "android" | "ios";
+type AuthRuntimeConfig = {
+  apiBaseUrl: string;
+  platform: OAuthPlatform;
+};
 
 const authStorageKey = "hades.auth";
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5090";
-const platform = resolveAuthPlatform();
+const authRuntimeConfig = resolveAuthRuntimeConfig();
+const apiBaseUrl = authRuntimeConfig.apiBaseUrl;
+const platform = authRuntimeConfig.platform;
 
 function App() {
   const [route, setRoute] = useState(() => window.location.pathname);
@@ -376,16 +381,54 @@ function isTauriRuntime() {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-function resolveAuthPlatform(): OAuthPlatform {
+function resolveAuthRuntimeConfig(): AuthRuntimeConfig {
+  const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || "http://localhost:5090";
   const configuredPlatform = import.meta.env.VITE_AUTH_PLATFORM?.trim().toLowerCase();
   if (configuredPlatform === "web" ||
       configuredPlatform === "desktop" ||
       configuredPlatform === "android" ||
       configuredPlatform === "ios") {
-    return configuredPlatform;
+    return {
+      apiBaseUrl: normalizeApiBaseUrl(configuredBaseUrl, configuredPlatform),
+      platform: configuredPlatform,
+    };
   }
 
-  return isTauriRuntime() ? "desktop" : "web";
+  if (!isTauriRuntime()) {
+    return {
+      apiBaseUrl: configuredBaseUrl,
+      platform: "web",
+    };
+  }
+
+  const platform = resolveNativePlatform();
+  return {
+    apiBaseUrl: normalizeApiBaseUrl(configuredBaseUrl, platform),
+    platform,
+  };
+}
+
+function resolveNativePlatform(): OAuthPlatform {
+  const userAgent = navigator.userAgent;
+  if (/Android/i.test(userAgent)) {
+    return "android";
+  }
+
+  if (/iPhone|iPad|iPod/i.test(userAgent)) {
+    return "ios";
+  }
+
+  return "desktop";
+}
+
+function normalizeApiBaseUrl(baseUrl: string, platform: OAuthPlatform) {
+  if (platform !== "android") {
+    return baseUrl;
+  }
+
+  return baseUrl
+    .replace("://localhost", "://10.0.2.2")
+    .replace("://127.0.0.1", "://10.0.2.2");
 }
 
 function buildOAuthLoginUrl(provider: string, targetPlatform: OAuthPlatform) {
