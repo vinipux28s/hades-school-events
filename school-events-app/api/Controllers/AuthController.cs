@@ -133,9 +133,14 @@ public sealed class AuthController(
 
     private string BuildFinalRedirectUrl(ExternalLoginResult result)
     {
-        var destination = result.Platform == ClientPlatform.Web
-            ? _externalAuthOptions.WebCallbackUrl
-            : _externalAuthOptions.AppCallbackUrl;
+        var destination = result.Platform switch
+        {
+            ClientPlatform.Web => _externalAuthOptions.WebCallbackUrl,
+            ClientPlatform.Desktop => _externalAuthOptions.AppCallbackUrl,
+            ClientPlatform.Android => _externalAuthOptions.AppCallbackUrl,
+            ClientPlatform.Ios => _externalAuthOptions.AppCallbackUrl,
+            _ => throw new AuthException("Unsupported client platform.", HttpStatusCode.BadRequest)
+        };
 
         return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
             destination,
