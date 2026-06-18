@@ -287,6 +287,11 @@ public sealed class AuthService(
             throw new AuthException("OAuth state provider mismatch.", HttpStatusCode.BadRequest);
         }
 
+        if (!Enum.IsDefined(payload.Platform))
+        {
+            throw new AuthException("OAuth state platform mismatch.", HttpStatusCode.BadRequest);
+        }
+
         return payload;
     }
 
