@@ -22,9 +22,11 @@ type AuthState = {
   user: AuthUser | null;
 };
 
+type OAuthPlatform = "web" | "desktop" | "android" | "ios";
+
 const authStorageKey = "hades.auth";
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5090";
-const platform = import.meta.env.VITE_AUTH_PLATFORM ?? "web";
+const platform = resolveAuthPlatform();
 
 function App() {
   const [route, setRoute] = useState(() => window.location.pathname);
@@ -309,7 +311,7 @@ function OAuthButtons() {
   );
 
   async function handleOAuthClick(event: MouseEvent<HTMLAnchorElement>, provider: string) {
-    const loginUrl = `${apiBaseUrl}/api/auth/login/${provider}/${platform}`;
+    const loginUrl = buildOAuthLoginUrl(provider, platform);
 
     if (!isTauriRuntime()) {
       return;
@@ -324,7 +326,7 @@ function OAuthButtons() {
       {providers.map((provider) => (
         <a
           className="oauth-button"
-          href={`${apiBaseUrl}/api/auth/login/${provider.key}/${platform}`}
+          href={buildOAuthLoginUrl(provider.key, platform)}
           key={provider.key}
           onClick={(event) => void handleOAuthClick(event, provider.key)}
         >
@@ -355,6 +357,22 @@ function persistAuth(auth: AuthState) {
 
 function isTauriRuntime() {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+function resolveAuthPlatform(): OAuthPlatform {
+  const configuredPlatform = import.meta.env.VITE_AUTH_PLATFORM?.trim().toLowerCase();
+  if (configuredPlatform === "web" ||
+      configuredPlatform === "desktop" ||
+      configuredPlatform === "android" ||
+      configuredPlatform === "ios") {
+    return configuredPlatform;
+  }
+
+  return isTauriRuntime() ? "desktop" : "web";
+}
+
+function buildOAuthLoginUrl(provider: string, targetPlatform: OAuthPlatform) {
+  return `${apiBaseUrl}/api/auth/login/${provider}/${targetPlatform}`;
 }
 
 function decodeJwtUser(token: string): AuthUser | null {
