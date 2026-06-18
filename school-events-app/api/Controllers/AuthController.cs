@@ -211,11 +211,6 @@ public sealed class AuthController(
 
     private string BuildCallbackUri(string provider)
     {
-        if (!string.IsNullOrWhiteSpace(_externalAuthOptions.PublicOrigin))
-        {
-            return $"{_externalAuthOptions.PublicOrigin.TrimEnd('/')}/api/auth/callback/{provider}";
-        }
-
         return Url.ActionLink(
                    nameof(ExternalLoginCallback),
                    values: new { provider },
@@ -240,10 +235,8 @@ public sealed class AuthController(
 
     private string BuildNativeSuccessUrl(string token)
     {
-        var successUrl = !string.IsNullOrWhiteSpace(_externalAuthOptions.PublicOrigin)
-            ? $"{_externalAuthOptions.PublicOrigin.TrimEnd('/')}/api/auth/success"
-            : Url.ActionLink(nameof(Success), values: null, protocol: Request.Scheme)
-              ?? throw new AuthException("Unable to generate native success URL.", HttpStatusCode.InternalServerError);
+        var successUrl = Url.ActionLink(nameof(Success), values: null, protocol: Request.Scheme)
+            ?? throw new AuthException("Unable to generate native success URL.", HttpStatusCode.InternalServerError);
 
         return QueryHelpers.AddQueryString(successUrl, "token", token);
     }
