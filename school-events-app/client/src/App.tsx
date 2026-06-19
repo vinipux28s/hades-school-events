@@ -24,6 +24,43 @@ type AuthState = {
   user: AuthUser | null;
 };
 
+type EventSummary = {
+  id: string;
+  organizerId: string;
+  title: string;
+  description: string;
+  category: string;
+  startsAtUtc: string;
+  endsAtUtc: string;
+  location: string | null;
+  capacity: number;
+  status: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+};
+
+type EventApiResponse = {
+  id: unknown;
+  organizerId: unknown;
+  title: unknown;
+  description: unknown;
+  category: unknown;
+  startsAtUtc: unknown;
+  endsAtUtc: unknown;
+  location: unknown;
+  capacity: unknown;
+  status: unknown;
+  createdAtUtc: unknown;
+  updatedAtUtc: unknown;
+};
+
+type EventFilters = {
+  name: string;
+  category: string;
+  startDate: string;
+  endDate: string;
+};
+
 type OAuthPlatform = "web" | "desktop" | "android" | "ios";
 type AuthRuntimeConfig = {
   apiBaseUrl: string;
@@ -270,50 +307,248 @@ function Dashboard({
   onNavigate: (route: string) => void;
   onLogout: () => void;
 }) {
-  if (!auth.token) {
-    return (
-      <section className="dashboard empty-dashboard">
+  return (
+    <section className="dashboard discovery-dashboard">
+      <div className="dashboard-hero">
         <div>
-          <p className="eyebrow">School events</p>
-          <h1>Blank dashboard</h1>
+          <p className="eyebrow">{auth.token ? "Signed in" : "School events"}</p>
+          <h1>Find the right event fast.</h1>
           <p className="muted-copy">
-            Sign in to manage your events, bookings, and profile from one account.
+            Search by event name, narrow the date range, and filter by category from one place.
           </p>
         </div>
-        <div className="hero-actions">
-          <button className="primary-button" type="button" onClick={() => onNavigate("/login")}>
-            Sign in
-          </button>
-          <button className="secondary-button" type="button" onClick={() => onNavigate("/signup")}>
-            Sign up
-          </button>
-        </div>
-      </section>
+
+        {auth.token ? (
+          <div className="profile-strip">
+            <div>
+              <span>Email</span>
+              <strong>{auth.user?.email ?? "Unknown"}</strong>
+            </div>
+            <div>
+              <span>Role</span>
+              <strong>{auth.user?.role ?? "Unknown"}</strong>
+            </div>
+            <button className="secondary-button" type="button" onClick={onLogout}>
+              Log out
+            </button>
+          </div>
+        ) : (
+          <div className="hero-actions">
+            <button className="primary-button" type="button" onClick={() => onNavigate("/login")}>
+              Sign in
+            </button>
+            <button className="secondary-button" type="button" onClick={() => onNavigate("/signup")}>
+              Sign up
+            </button>
+          </div>
+        )}
+      </div>
+
+      <EventExplorer />
+    </section>
+  );
+}
+
+function EventExplorer() {
+  const [draftFilters, setDraftFilters] = useState<EventFilters>({
+    name: "",
+    category: "",
+    startDate: "",
+    endDate: "",
+  });
+  const [appliedFilters, setAppliedFilters] = useState<EventFilters>({
+    name: "",
+    category: "",
+    startDate: "",
+    endDate: "",
+  });
+  const [events, setEvents] = useState<EventSummary[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadEvents() {
+      setIsLoading(true);
+      setError("");
+
+      try {
+        const response = await fetch(`${apiBaseUrl}/api/events${buildEventQuery(appliedFilters)}`, {
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          const problem = await response.json().catch(() => null);
+          throw new Error(problem?.detail ?? "Unable to load events.");
+        }
+
+        const payload = (await response.json()) as EventApiResponse[];
+        setEvents(payload.map(normalizeEventSummary));
+      } catch (caught) {
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        setEvents([]);
+        setError(caught instanceof Error ? caught.message : "Unable to load events.");
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    void loadEvents();
+    return () => controller.abort();
+  }, [appliedFilters]);
+
+  const categories = useMemo(() => {
+    return Array.from(new Set(events.map((event) => event.category).filter(Boolean))).sort((left, right) =>
+      left.localeCompare(right),
     );
+  }, [events]);
+
+  const activeFilterCount = countActiveFilters(appliedFilters);
+
+  function updateFilter<K extends keyof EventFilters>(key: K, value: EventFilters[K]) {
+    setDraftFilters((current) => ({ ...current, [key]: value }));
+  }
+
+  function applyFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (draftFilters.startDate && draftFilters.endDate && draftFilters.startDate > draftFilters.endDate) {
+      setError("Start date must be earlier than or equal to end date.");
+      return;
+    }
+
+    setError("");
+    setAppliedFilters({
+      name: draftFilters.name.trim(),
+      category: draftFilters.category.trim(),
+      startDate: draftFilters.startDate,
+      endDate: draftFilters.endDate,
+    });
+  }
+
+  function resetFilters() {
+    const emptyFilters = { name: "", category: "", startDate: "", endDate: "" };
+    setDraftFilters(emptyFilters);
+    setAppliedFilters(emptyFilters);
   }
 
   return (
-    <section className="dashboard">
-      <div>
-        <p className="eyebrow">Signed in</p>
-        <h1>Blank dashboard</h1>
-        <p className="muted-copy">
-          You are authenticated as {auth.user?.displayName ?? auth.user?.email ?? "this user"}.
-        </p>
-      </div>
-      <div className="profile-strip">
-        <div>
-          <span>Email</span>
-          <strong>{auth.user?.email ?? "Unknown"}</strong>
+    <section className="event-explorer">
+      <form className="filters-panel" onSubmit={applyFilters}>
+        <div className="filters-header">
+          <div>
+            <p className="eyebrow">Discover</p>
+            <h2>Search and filter events</h2>
+          </div>
+          <div className="filter-count">{activeFilterCount} active</div>
         </div>
-        <div>
-          <span>Role</span>
-          <strong>{auth.user?.role ?? "Unknown"}</strong>
+
+        <div className="filters-grid">
+          <label>
+            Event name
+            <input
+              value={draftFilters.name}
+              onChange={(event) => updateFilter("name", event.currentTarget.value)}
+              placeholder="Hackathon, workshop, robotics..."
+            />
+          </label>
+          <label>
+            Category
+            <input
+              value={draftFilters.category}
+              onChange={(event) => updateFilter("category", event.currentTarget.value)}
+              list="event-category-options"
+              placeholder="Technology"
+            />
+            <datalist id="event-category-options">
+              {categories.map((category) => (
+                <option key={category} value={category} />
+              ))}
+            </datalist>
+          </label>
+          <label>
+            Start date
+            <input
+              value={draftFilters.startDate}
+              onChange={(event) => updateFilter("startDate", event.currentTarget.value)}
+              type="date"
+            />
+          </label>
+          <label>
+            End date
+            <input
+              value={draftFilters.endDate}
+              onChange={(event) => updateFilter("endDate", event.currentTarget.value)}
+              type="date"
+            />
+          </label>
         </div>
-        <button className="secondary-button" type="button" onClick={onLogout}>
-          Log out
-        </button>
+
+        <div className="filters-actions">
+          <button className="primary-button" type="submit">
+            Apply filters
+          </button>
+          <button className="secondary-button" type="button" onClick={resetFilters}>
+            Clear
+          </button>
+        </div>
+      </form>
+
+      {error ? <p className="form-error">{error}</p> : null}
+
+      <div className="results-header">
+        <div>
+          <p className="eyebrow">Results</p>
+          <h2>{isLoading ? "Loading events..." : `${events.length} events found`}</h2>
+        </div>
       </div>
+
+      {isLoading ? (
+        <div className="event-grid">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <article className="event-card event-card-skeleton" key={index}>
+              <div className="skeleton-line skeleton-title" />
+              <div className="skeleton-line" />
+              <div className="skeleton-line short" />
+            </article>
+          ))}
+        </div>
+      ) : events.length > 0 ? (
+        <div className="event-grid">
+          {events.map((event) => (
+            <article className="event-card" key={event.id}>
+              <div className="event-card-topline">
+                <span className="event-category">{event.category}</span>
+                <span className={`event-status event-status-${event.status.toLowerCase()}`}>{event.status}</span>
+              </div>
+              <h3>{event.title}</h3>
+              <p className="event-meta">{formatEventDateRange(event.startsAtUtc, event.endsAtUtc)}</p>
+              <p className="event-description">{event.description}</p>
+              <dl className="event-details">
+                <div>
+                  <dt>Location</dt>
+                  <dd>{event.location || "TBA"}</dd>
+                </div>
+                <div>
+                  <dt>Capacity</dt>
+                  <dd>{event.capacity}</dd>
+                </div>
+              </dl>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <section className="empty-results">
+          <p className="eyebrow">No matches</p>
+          <h2>No events matched these filters.</h2>
+          <p className="muted-copy">Try broadening the date range, clearing the category, or using a shorter name.</p>
+        </section>
+      )}
     </section>
   );
 }
@@ -549,6 +784,77 @@ function normalizeApiBaseUrl(baseUrl: string, platform: OAuthPlatform) {
 
 function buildOAuthLoginUrl(provider: string, targetPlatform: OAuthPlatform) {
   return `${apiBaseUrl}/api/auth/login/${provider}/${targetPlatform}`;
+}
+
+function buildEventQuery(filters: EventFilters) {
+  const params = new URLSearchParams();
+
+  if (filters.name) {
+    params.set("name", filters.name);
+  }
+
+  if (filters.category) {
+    params.set("category", filters.category);
+  }
+
+  if (filters.startDate) {
+    params.set("startDate", `${filters.startDate}T00:00:00Z`);
+  }
+
+  if (filters.endDate) {
+    params.set("endDate", `${filters.endDate}T23:59:59Z`);
+  }
+
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+function countActiveFilters(filters: EventFilters) {
+  return [filters.name, filters.category, filters.startDate, filters.endDate].filter(Boolean).length;
+}
+
+function formatEventDateRange(startsAtUtc: string, endsAtUtc: string) {
+  const startsAt = new Date(startsAtUtc);
+  const endsAt = new Date(endsAtUtc);
+  const formatter = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+  return `${formatter.format(startsAt)} - ${formatter.format(endsAt)}`;
+}
+
+function normalizeEventSummary(event: EventApiResponse): EventSummary {
+  return {
+    id: normalizeScalarValue(event.id),
+    organizerId: normalizeScalarValue(event.organizerId),
+    title: normalizeScalarValue(event.title),
+    description: normalizeScalarValue(event.description),
+    category: normalizeScalarValue(event.category),
+    startsAtUtc: normalizeScalarValue(event.startsAtUtc),
+    endsAtUtc: normalizeScalarValue(event.endsAtUtc),
+    location: typeof event.location === "string" ? event.location : null,
+    capacity: typeof event.capacity === "number" ? event.capacity : 0,
+    status: normalizeEventStatus(event.status),
+    createdAtUtc: normalizeScalarValue(event.createdAtUtc),
+    updatedAtUtc: normalizeScalarValue(event.updatedAtUtc),
+  };
+}
+
+function normalizeEventStatus(status: unknown) {
+  if (status === 1 || status === "1") {
+    return "Draft";
+  }
+
+  if (status === 2 || status === "2") {
+    return "Published";
+  }
+
+  if (status === 3 || status === "3") {
+    return "Cancelled";
+  }
+
+  return normalizeScalarValue(status);
 }
 
 function decodeJwtUser(token: string): AuthUser | null {

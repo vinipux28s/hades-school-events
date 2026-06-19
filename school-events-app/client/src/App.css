@@ -118,8 +118,6 @@ a {
 .dashboard {
   display: grid;
   gap: 32px;
-  min-height: 54vh;
-  align-content: center;
 }
 
 .empty-dashboard {
@@ -148,6 +146,11 @@ h1 {
   line-height: 0.92;
   margin: 0;
   max-width: 780px;
+}
+
+h2,
+h3 {
+  margin: 0;
 }
 
 .auth-copy h1 {
@@ -188,6 +191,224 @@ h1 {
 
 .profile-strip strong {
   color: #17211c;
+}
+
+.discovery-dashboard {
+  margin-top: 56px;
+}
+
+.dashboard-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 420px);
+  gap: 24px;
+  align-items: end;
+}
+
+.event-explorer {
+  display: grid;
+  gap: 24px;
+}
+
+.filters-panel,
+.event-card,
+.empty-results {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(23, 33, 28, 0.12);
+  border-radius: 8px;
+  box-shadow: 0 24px 70px rgba(40, 57, 48, 0.12);
+}
+
+.filters-panel,
+.empty-results {
+  padding: 24px;
+}
+
+.filters-header,
+.filters-actions,
+.results-header,
+.event-card-topline,
+.event-details {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.filters-header {
+  align-items: start;
+}
+
+.filter-count,
+.event-category,
+.event-status {
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  padding: 7px 12px;
+  text-transform: uppercase;
+}
+
+.filter-count {
+  background: rgba(35, 98, 73, 0.1);
+  color: #236249;
+}
+
+.filters-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 20px;
+}
+
+.filters-grid label {
+  color: #526158;
+  display: grid;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.filters-grid input {
+  border: 1px solid rgba(23, 33, 28, 0.18);
+  border-radius: 8px;
+  color: #17211c;
+  min-height: 46px;
+  padding: 0 12px;
+  width: 100%;
+}
+
+.filters-grid input:focus {
+  border-color: #236249;
+  outline: 3px solid rgba(35, 98, 73, 0.16);
+}
+
+.filters-actions {
+  justify-content: flex-start;
+  margin-top: 20px;
+}
+
+.results-header h2,
+.filters-header h2,
+.empty-results h2 {
+  font-size: clamp(1.5rem, 3vw, 2.4rem);
+  line-height: 1.05;
+}
+
+.event-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.event-card {
+  display: grid;
+  gap: 14px;
+  padding: 22px;
+}
+
+.event-card h3 {
+  font-size: 1.35rem;
+  line-height: 1.1;
+}
+
+.event-category {
+  background: rgba(226, 232, 203, 0.88);
+  color: #3b5632;
+}
+
+.event-status {
+  background: rgba(23, 33, 28, 0.08);
+  color: #17211c;
+}
+
+.event-status-published {
+  background: rgba(35, 98, 73, 0.12);
+  color: #236249;
+}
+
+.event-status-draft {
+  background: rgba(176, 120, 28, 0.14);
+  color: #8a5f16;
+}
+
+.event-status-cancelled {
+  background: rgba(158, 35, 31, 0.12);
+  color: #9e231f;
+}
+
+.event-meta,
+.event-description,
+.event-details dt,
+.event-details dd {
+  margin: 0;
+}
+
+.event-meta {
+  color: #236249;
+  font-weight: 700;
+}
+
+.event-description {
+  color: #526158;
+  line-height: 1.6;
+}
+
+.event-details {
+  border-top: 1px solid rgba(23, 33, 28, 0.08);
+  padding-top: 14px;
+}
+
+.event-details div {
+  display: grid;
+  gap: 4px;
+}
+
+.event-details dt {
+  color: #526158;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.event-details dd {
+  color: #17211c;
+  font-weight: 700;
+}
+
+.empty-results {
+  text-align: center;
+}
+
+.event-card-skeleton {
+  min-height: 220px;
+}
+
+.skeleton-line {
+  animation: pulse 1.4s ease-in-out infinite;
+  background: linear-gradient(90deg, rgba(23, 33, 28, 0.06), rgba(23, 33, 28, 0.12), rgba(23, 33, 28, 0.06));
+  background-size: 200% 100%;
+  border-radius: 999px;
+  height: 14px;
+}
+
+.skeleton-title {
+  height: 26px;
+  width: 72%;
+}
+
+.skeleton-line.short {
+  width: 42%;
+}
+
+@keyframes pulse {
+  0% {
+    background-position: 200% 0;
+  }
+
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 .auth-form {
@@ -241,12 +462,18 @@ h1 {
   .topbar,
   .nav-actions,
   .hero-actions,
-  .profile-strip {
+  .profile-strip,
+  .filters-header,
+  .filters-actions,
+  .results-header,
+  .event-card-topline,
+  .event-details {
     align-items: stretch;
   }
 
   .topbar,
   .empty-dashboard,
+  .dashboard-hero,
   .auth-panel,
   .profile-strip {
     grid-template-columns: 1fr;
@@ -255,13 +482,23 @@ h1 {
   .topbar,
   .nav-actions,
   .hero-actions,
-  .profile-strip {
+  .profile-strip,
+  .filters-header,
+  .filters-actions,
+  .results-header,
+  .event-card-topline,
+  .event-details {
     flex-direction: column;
   }
 
   .dashboard,
   .auth-panel {
     margin-top: 56px;
+  }
+
+  .filters-grid,
+  .event-grid {
+    grid-template-columns: 1fr;
   }
 
   .primary-button,
