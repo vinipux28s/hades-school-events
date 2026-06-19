@@ -586,17 +586,17 @@ function normalizeAuthResponse(response: AuthResponse): AuthResponse {
 }
 
 function normalizeAuthUser(user: {
-  id: string;
-  email: string;
-  displayName: string;
-  role: string;
+  id: unknown;
+  email: unknown;
+  displayName: unknown;
+  role: unknown;
   linkedProviders: unknown[];
 }): AuthUser {
   return {
-    id: user.id,
-    email: user.email,
-    displayName: user.displayName,
-    role: user.role,
+    id: normalizeScalarValue(user.id),
+    email: normalizeScalarValue(user.email),
+    displayName: normalizeScalarValue(user.displayName),
+    role: normalizeScalarValue(user.role),
     linkedProviders: normalizeLinkedProviders(user.linkedProviders),
   };
 }
@@ -623,6 +623,15 @@ function normalizeLinkedProviders(providers: unknown[]): IdentityProvider[] {
 
 function hasLocalPassword(user: AuthUser) {
   return user.linkedProviders.includes("Local");
+}
+
+function normalizeScalarValue(value: unknown) {
+  if (Array.isArray(value)) {
+    const firstString = value.find((item): item is string => typeof item === "string" && item.length > 0);
+    return firstString ?? "";
+  }
+
+  return typeof value === "string" ? value : "";
 }
 
 export default App;
