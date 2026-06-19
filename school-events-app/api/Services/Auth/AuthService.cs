@@ -134,8 +134,7 @@ public sealed class AuthService(
         }
 
         var now = _timeProvider.GetUtcNow();
-        user.UpdatedAtUtc = now;
-        user.Identities.Add(new UserIdentity
+        var localIdentity = new UserIdentity
         {
             Id = Guid.NewGuid(),
             UserId = user.Id,
@@ -143,11 +142,17 @@ public sealed class AuthService(
             PasswordHash = _passwordHasher.HashPassword(user, request.Password),
             LinkedAtUtc = now,
             LastSignInAtUtc = now
-        });
+        };
+
+        _dbContext.UserIdentities.Add(localIdentity);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return await _tokenService.CreateAuthResponseAsync(user, cancellationToken);
+        var refreshedUser = await _dbContext.Users
+            .Include(existingUser => existingUser.Identities)
+            .SingleAsync(existingUser => existingUser.Id == user.Id, cancellationToken);
+
+        return await _tokenService.CreateAuthResponseAsync(refreshedUser, cancellationToken);
     }
 
     public Task<ExternalChallengeResponse> StartExternalLoginAsync(
