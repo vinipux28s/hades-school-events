@@ -5,7 +5,7 @@ on:
     branches:
       - main     # Triggers automatically on any push to the main branch
     paths:
-      - 'client/**'   # ONLY triggers if files inside your frontend/Tauri app directory change
+      - 'school-events-app/client/**'   # ONLY triggers if files inside your frontend/Tauri app directory change
     workflow_dispatch:
 
 jobs:
@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: lts/*
           cache: 'npm'
-          cache-dependency-path: './client/package-lock.json'
+          cache-dependency-path: './school-events-app/client/package-lock.json'
 
       - name: Install Rust Stable Toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -37,7 +37,7 @@ jobs:
 
       - name: Install Frontend Dependencies
         run: |
-          cd client
+          cd school-events-app/client
           npm install
 
       - name: Build and Publish Desktop Artifacts
@@ -45,7 +45,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          projectPath: './client'
+          projectPath: './school-events-app/client'
           tagName: ${{ steps.build_tag.outputs.tag }}
           releaseName: 'Hades Auto-Build (${{ steps.build_tag.outputs.tag }})'
           releaseBody: 'Automatic build generated from a push update to the main branch.'
@@ -67,7 +67,7 @@ jobs:
         with:
           node-version: lts/*
           cache: 'npm'
-          cache-dependency-path: './client/package-lock.json'
+          cache-dependency-path: './school-events-app/client/package-lock.json'
 
       - name: Set up Java JDK 17
         uses: actions/setup-java@v4
@@ -86,12 +86,12 @@ jobs:
 
       - name: Install Frontend Dependencies
         run: |
-          cd client
+          cd school-events-app/client
           npm install
 
       - name: Compile Unsigned Android APK Bundle
         run: |
-          cd client
+          cd school-events-app/client
           npm run tauri android build -- --debug
 
       - name: Upload Android Bundle to the Created Release
@@ -99,4 +99,4 @@ jobs:
         with:
           tag_name: ${{ steps.build_tag.outputs.tag }}
           files: |
-            client/src-tauri/gen/android/app/build/outputs/apk/debug/app-debug.apk
+            school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/debug/app-debug.apk
