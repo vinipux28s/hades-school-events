@@ -6,6 +6,7 @@ on:
       - main     # Triggers automatically on any push to the main branch
     paths:
       - 'school-events-app/client/**'   # ONLY triggers if files inside your frontend/Tauri app directory change
+      - '.github/workflows/release.yml'
     workflow_dispatch:
 
 jobs:
