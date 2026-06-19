@@ -100,4 +100,4 @@ jobs:
         with:
           tag_name: ${{ steps.build_tag.outputs.tag }}
           files: |
-            school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/debug/app-debug.apk
+            school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
