@@ -9,6 +9,11 @@ public interface IAuthService
 
     Task<AuthResponse> LoginLocalAsync(LocalLoginRequest request, CancellationToken cancellationToken);
 
+    Task<AuthResponse> SetLocalPasswordAsync(
+        AuthenticatedUserContext userContext,
+        SetLocalPasswordRequest request,
+        CancellationToken cancellationToken);
+
     Task<ExternalChallengeResponse> StartExternalLoginAsync(
         IdentityProvider provider,
         ClientPlatform platform,

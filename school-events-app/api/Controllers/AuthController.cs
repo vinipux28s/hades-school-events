@@ -1,8 +1,11 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Net;
 using api.Contracts.Auth;
 using api.Data.Enums;
 using api.Options;
 using api.Services.Auth;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -34,6 +37,16 @@ public sealed class AuthController(
         CancellationToken cancellationToken)
     {
         return await ExecuteAsync(() => _authService.LoginLocalAsync(request, cancellationToken));
+    }
+
+    [Authorize]
+    [HttpPost("password")]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<AuthResponse>> SetLocalPassword(
+        [FromBody] SetLocalPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        return await ExecuteAsync(() => _authService.SetLocalPasswordAsync(GetAuthenticatedUserContext(), request, cancellationToken));
     }
 
     [HttpGet("login/{provider}/{platform}")]
@@ -239,6 +252,21 @@ public sealed class AuthController(
             ?? throw new AuthException("Unable to generate native success URL.", HttpStatusCode.InternalServerError);
 
         return QueryHelpers.AddQueryString(successUrl, "token", token);
+    }
+
+    private AuthenticatedUserContext GetAuthenticatedUserContext()
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        var email = User.FindFirstValue(ClaimTypes.Email)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Email);
+
+        if (!Guid.TryParse(userIdValue, out var userId) || string.IsNullOrWhiteSpace(email))
+        {
+            throw new AuthException("Authenticated user context is missing.", HttpStatusCode.Unauthorized);
+        }
+
+        return new AuthenticatedUserContext(userId, email);
     }
 
     private static bool TryParseProvider(string provider, out IdentityProvider identityProvider)
