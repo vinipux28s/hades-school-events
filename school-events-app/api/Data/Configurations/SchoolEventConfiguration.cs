@@ -20,6 +20,10 @@ public sealed class SchoolEventConfiguration : IEntityTypeConfiguration<SchoolEv
             .HasMaxLength(4000)
             .IsRequired();
 
+        builder.Property(schoolEvent => schoolEvent.Category)
+            .HasMaxLength(100)
+            .IsRequired();
+
         builder.Property(schoolEvent => schoolEvent.Location)
             .HasMaxLength(300);
 
@@ -39,6 +43,7 @@ public sealed class SchoolEventConfiguration : IEntityTypeConfiguration<SchoolEv
 
         builder.HasIndex(schoolEvent => new
             {
+                schoolEvent.Category,
                 schoolEvent.Status,
                 schoolEvent.StartsAtUtc
             });

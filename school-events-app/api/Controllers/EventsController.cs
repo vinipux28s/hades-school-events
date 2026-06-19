@@ -21,10 +21,35 @@ public sealed class EventsController(
 
     [HttpGet]
     [ProducesResponseType<IReadOnlyCollection<EventResponse>>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyCollection<EventResponse>>> GetEvents(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyCollection<EventResponse>>> GetEvents(
+        [FromQuery] GetEventsRequest request,
+        CancellationToken cancellationToken)
     {
-        var events = await _dbContext.Events
-            .AsNoTracking()
+        IQueryable<SchoolEvent> eventsQuery = _dbContext.Events.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(request.Name))
+        {
+            var normalizedName = $"%{request.Name.Trim()}%";
+            eventsQuery = eventsQuery.Where(schoolEvent => EF.Functions.ILike(schoolEvent.Title, normalizedName));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Category))
+        {
+            var normalizedCategory = request.Category.Trim();
+            eventsQuery = eventsQuery.Where(schoolEvent => EF.Functions.ILike(schoolEvent.Category, normalizedCategory));
+        }
+
+        if (request.StartDate.HasValue)
+        {
+            eventsQuery = eventsQuery.Where(schoolEvent => schoolEvent.StartsAtUtc >= request.StartDate.Value);
+        }
+
+        if (request.EndDate.HasValue)
+        {
+            eventsQuery = eventsQuery.Where(schoolEvent => schoolEvent.StartsAtUtc <= request.EndDate.Value);
+        }
+
+        var events = await eventsQuery
             .OrderBy(schoolEvent => schoolEvent.StartsAtUtc)
             .ThenBy(schoolEvent => schoolEvent.Id)
             .Select(schoolEvent => EventResponse.FromEntity(schoolEvent))
@@ -66,6 +91,7 @@ public sealed class EventsController(
             OrganizerId = GetAuthenticatedUserId(),
             Title = request.Title.Trim(),
             Description = request.Description.Trim(),
+            Category = request.Category.Trim(),
             StartsAtUtc = request.StartsAtUtc,
             EndsAtUtc = request.EndsAtUtc,
             Location = NormalizeOptionalValue(request.Location),
@@ -100,6 +126,7 @@ public sealed class EventsController(
 
         schoolEvent.Title = request.Title.Trim();
         schoolEvent.Description = request.Description.Trim();
+        schoolEvent.Category = request.Category.Trim();
         schoolEvent.StartsAtUtc = request.StartsAtUtc;
         schoolEvent.EndsAtUtc = request.EndsAtUtc;
         schoolEvent.Location = NormalizeOptionalValue(request.Location);
