@@ -44,32 +44,27 @@ public sealed class AuthService(
         var displayName = NormalizeDisplayName(request.DisplayName, email);
         var now = _timeProvider.GetUtcNow();
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-
         var user = await _dbContext.Users
             .Include(existingUser => existingUser.Identities)
             .SingleOrDefaultAsync(existingUser => existingUser.Email == email, cancellationToken);
 
-        if (user is null)
+        if (user is not null)
         {
-            user = new User
-            {
-                Id = Guid.NewGuid(),
-                Email = email,
-                DisplayName = displayName,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now
-            };
-
-            _dbContext.Users.Add(user);
+            var message = user.Identities.Any(identity => identity.Provider == IdentityProvider.Local)
+                ? "A local password is already configured for this email."
+                : "This email is already registered through Google or GitHub. Sign in with that provider first to add a password.";
+            throw new AuthException(message, HttpStatusCode.Conflict);
         }
 
-        if (user.Identities.Any(identity => identity.Provider == IdentityProvider.Local))
+        user = new User
         {
-            throw new AuthException("A local password is already configured for this email.", HttpStatusCode.Conflict);
-        }
+            Id = Guid.NewGuid(),
+            Email = email,
+            DisplayName = displayName,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
 
-        user.UpdatedAtUtc = now;
         user.Identities.Add(new UserIdentity
         {
             Id = Guid.NewGuid(),
@@ -80,8 +75,8 @@ public sealed class AuthService(
             LastSignInAtUtc = now
         });
 
+        _dbContext.Users.Add(user);
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
 
         return await _tokenService.CreateAuthResponseAsync(user, cancellationToken);
     }
@@ -116,6 +111,48 @@ public sealed class AuthService(
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return await _tokenService.CreateAuthResponseAsync(user, cancellationToken);
+    }
+
+    public async Task<AuthResponse> SetLocalPasswordAsync(
+        AuthenticatedUserContext userContext,
+        SetLocalPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        var user = await _dbContext.Users
+            .Include(existingUser => existingUser.Identities)
+            .SingleOrDefaultAsync(existingUser => existingUser.Id == userContext.UserId, cancellationToken)
+            ?? throw new AuthException("Authenticated user could not be found.", HttpStatusCode.Unauthorized);
+
+        if (!string.Equals(user.Email, NormalizeEmail(userContext.Email), StringComparison.Ordinal))
+        {
+            throw new AuthException("Authenticated user context is invalid.", HttpStatusCode.Unauthorized);
+        }
+
+        if (user.Identities.Any(identity => identity.Provider == IdentityProvider.Local))
+        {
+            throw new AuthException("A local password is already configured for this account.", HttpStatusCode.Conflict);
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var localIdentity = new UserIdentity
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Provider = IdentityProvider.Local,
+            PasswordHash = _passwordHasher.HashPassword(user, request.Password),
+            LinkedAtUtc = now,
+            LastSignInAtUtc = now
+        };
+
+        _dbContext.UserIdentities.Add(localIdentity);
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        var refreshedUser = await _dbContext.Users
+            .Include(existingUser => existingUser.Identities)
+            .SingleAsync(existingUser => existingUser.Id == user.Id, cancellationToken);
+
+        return await _tokenService.CreateAuthResponseAsync(refreshedUser, cancellationToken);
     }
 
     public Task<ExternalChallengeResponse> StartExternalLoginAsync(

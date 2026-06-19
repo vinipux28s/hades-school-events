@@ -3,12 +3,14 @@ import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
 
+type IdentityProvider = "Local" | "Google" | "GitHub";
+
 type AuthUser = {
   id: string;
   email: string;
   displayName: string;
   role: string;
-  linkedProviders: string[];
+  linkedProviders: IdentityProvider[];
 };
 
 type AuthResponse = {
@@ -50,8 +52,9 @@ function App() {
 
     const token = new URLSearchParams(window.location.search).get("token");
     if (token) {
-      persistAuth({ token, user: decodeJwtUser(token) });
-      setAuth({ token, user: decodeJwtUser(token) });
+      const nextAuth = { token, user: decodeJwtUser(token) };
+      persistAuth(nextAuth);
+      setAuth(nextAuth);
       navigate("/");
     }
   }, [route]);
@@ -106,7 +109,8 @@ function App() {
   }
 
   function handleAuthenticated(response: AuthResponse) {
-    const nextAuth = { token: response.accessToken, user: response.user };
+    const normalizedResponse = normalizeAuthResponse(response);
+    const nextAuth = { token: normalizedResponse.accessToken, user: normalizedResponse.user };
     persistAuth(nextAuth);
     setAuth(nextAuth);
     navigate("/");
@@ -146,10 +150,114 @@ function App() {
         <AuthForm mode="login" onAuthenticated={handleAuthenticated} onNavigate={navigate} />
       ) : route === "/signup" && !auth.token ? (
         <AuthForm mode="signup" onAuthenticated={handleAuthenticated} onNavigate={navigate} />
+      ) : auth.token && auth.user && !hasLocalPassword(auth.user) ? (
+        <PasswordOnboarding auth={auth} onAuthenticated={handleAuthenticated} onLogout={handleLogout} />
       ) : (
         <Dashboard auth={auth} onNavigate={navigate} onLogout={handleLogout} />
       )}
     </main>
+  );
+}
+
+function PasswordOnboarding({
+  auth,
+  onAuthenticated,
+  onLogout,
+}: {
+  auth: AuthState;
+  onAuthenticated: (response: AuthResponse) => void;
+  onLogout: () => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      const response = await fetch(`${apiBaseUrl}/api/auth/password`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${auth.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ password }),
+      });
+
+      if (!response.ok) {
+        const problem = await response.json().catch(() => null);
+        throw new Error(problem?.detail ?? "Unable to save your password.");
+      }
+
+      onAuthenticated((await response.json()) as AuthResponse);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to save your password.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <section className="auth-panel">
+      <div className="auth-copy">
+        <p className="eyebrow">Finish setup</p>
+        <h1>Create your password</h1>
+        <p className="muted-copy">
+          Your account is linked to {auth.user?.linkedProviders.join(" and ") ?? "OAuth"}.
+          Add a password now so you can also sign in with email and password.
+        </p>
+      </div>
+
+      <form className="auth-form" onSubmit={submit}>
+        <label>
+          Email
+          <input value={auth.user?.email ?? ""} type="email" disabled readOnly />
+        </label>
+        <label>
+          New password
+          <input
+            value={password}
+            onChange={(event) => setPassword(event.currentTarget.value)}
+            type="password"
+            minLength={8}
+            maxLength={200}
+            required
+            autoComplete="new-password"
+          />
+        </label>
+        <label>
+          Confirm password
+          <input
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.currentTarget.value)}
+            type="password"
+            minLength={8}
+            maxLength={200}
+            required
+            autoComplete="new-password"
+          />
+        </label>
+
+        {error ? <p className="form-error">{error}</p> : null}
+
+        <button className="primary-button" type="submit" disabled={isSubmitting}>
+          {isSubmitting ? "Saving..." : "Save password"}
+        </button>
+        <button className="text-button" type="button" onClick={onLogout}>
+          Sign out instead
+        </button>
+      </form>
+    </section>
   );
 }
 
@@ -366,7 +474,11 @@ function readStoredAuth(): AuthState {
   }
 
   try {
-    return JSON.parse(stored) as AuthState;
+    const parsed = JSON.parse(stored) as AuthState;
+    return {
+      token: parsed.token ?? "",
+      user: parsed.user ? normalizeAuthUser(parsed.user) : null,
+    };
   } catch {
     localStorage.removeItem(authStorageKey);
     return { token: "", user: null };
@@ -454,16 +566,72 @@ function decodeJwtUser(token: string): AuthUser | null {
     const json = JSON.parse(atob(paddedPayload));
     const providers = json.idp ? (Array.isArray(json.idp) ? json.idp : [json.idp]) : [];
 
-    return {
+    return normalizeAuthUser({
       id: json.sub,
       email: json.email,
       displayName: json.name,
       role: json["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"] ?? "Student",
       linkedProviders: providers,
-    };
+    });
   } catch {
     return null;
   }
+}
+
+function normalizeAuthResponse(response: AuthResponse): AuthResponse {
+  return {
+    ...response,
+    user: normalizeAuthUser(response.user),
+  };
+}
+
+function normalizeAuthUser(user: {
+  id: unknown;
+  email: unknown;
+  displayName: unknown;
+  role: unknown;
+  linkedProviders: unknown[];
+}): AuthUser {
+  return {
+    id: normalizeScalarValue(user.id),
+    email: normalizeScalarValue(user.email),
+    displayName: normalizeScalarValue(user.displayName),
+    role: normalizeScalarValue(user.role),
+    linkedProviders: normalizeLinkedProviders(user.linkedProviders),
+  };
+}
+
+function normalizeLinkedProviders(providers: unknown[]): IdentityProvider[] {
+  return providers
+    .map((provider) => {
+      if (provider === 1 || provider === "1" || provider === "Local") {
+        return "Local";
+      }
+
+      if (provider === 2 || provider === "2" || provider === "Google") {
+        return "Google";
+      }
+
+      if (provider === 3 || provider === "3" || provider === "GitHub") {
+        return "GitHub";
+      }
+
+      return null;
+    })
+    .filter((provider): provider is IdentityProvider => provider !== null);
+}
+
+function hasLocalPassword(user: AuthUser) {
+  return user.linkedProviders.includes("Local");
+}
+
+function normalizeScalarValue(value: unknown) {
+  if (Array.isArray(value)) {
+    const firstString = value.find((item): item is string => typeof item === "string" && item.length > 0);
+    return firstString ?? "";
+  }
+
+  return typeof value === "string" ? value : "";
 }
 
 export default App;
