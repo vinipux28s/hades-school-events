@@ -39,48 +39,51 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: 0rem;
-  --radius-md: 0rem;
-  --radius-lg: 0rem;
-  --radius-xl: 0rem;
-  --radius-2xl: 0rem;
-  --radius-3xl: 0rem;
-  --radius-4xl: 0rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 1.75rem;
+  --radius-4xl: 2rem;
 }
 
 :root {
-  --background: oklch(0 0 0);
+  --background: oklch(0.11 0 0);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0 0 0);
+  --card: oklch(0.14 0 0);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0 0 0);
+  --popover: oklch(0.14 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.985 0 0);
   --primary-foreground: oklch(0 0 0);
   --secondary: oklch(0.23 0 0);
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.15 0 0);
+  --muted: oklch(0.18 0 0);
   --muted-foreground: oklch(0.55 0 0);
-  --accent: oklch(0.12 0 0);
+  --accent: oklch(0.18 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.62 0.2 25);
-  --border: oklch(0.28 0 0);
-  --input: oklch(0.22 0 0);
-  --ring: oklch(0.62 0 0);
+  --border: oklch(0.28 0 0 / 0.75);
+  --input: oklch(0.2 0 0);
+  --ring: oklch(0.68 0 0);
   --chart-1: oklch(0.95 0 0);
   --chart-2: oklch(0.7 0 0);
   --chart-3: oklch(0.55 0 0);
   --chart-4: oklch(0.4 0 0);
   --chart-5: oklch(0.25 0 0);
-  --radius: 0rem;
-  --sidebar: oklch(0 0 0);
+  --radius: 1.5rem;
+  --sidebar: oklch(0.12 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.985 0 0);
   --sidebar-primary-foreground: oklch(0 0 0);
-  --sidebar-accent: oklch(0.14 0 0);
+  --sidebar-accent: oklch(0.16 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(0.28 0 0);
   --sidebar-ring: oklch(0.62 0 0);
+  --hero-amber: rgba(251, 191, 36, 0.18);
+  --hero-cyan: rgba(56, 189, 248, 0.14);
+  --hero-violet: rgba(129, 140, 248, 0.12);
 }
 
 @layer base {
@@ -95,6 +98,12 @@
   body {
     @apply bg-background font-sans text-foreground antialiased;
     min-height: 100vh;
+    background-image:
+      radial-gradient(circle at top left, var(--hero-cyan), transparent 28rem),
+      radial-gradient(circle at 78% 10%, var(--hero-amber), transparent 24rem),
+      radial-gradient(circle at 50% 100%, var(--hero-violet), transparent 34rem),
+      linear-gradient(180deg, rgba(24, 24, 27, 0.35) 0%, rgba(0, 0, 0, 0) 24%);
+    background-attachment: fixed;
   }
 
   ::selection {
@@ -102,14 +111,39 @@
     color: white;
   }
 
-  button,
-  input,
-  textarea,
-  select {
-    @apply rounded-none;
-  }
-
   #root {
     min-height: 100vh;
+  }
+}
+
+@layer components {
+  .app-frame {
+    @apply rounded-[28px] border border-zinc-800/70 bg-gradient-to-b from-zinc-900/70 via-zinc-950/80 to-black/90 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.05)];
+  }
+
+  .panel-card {
+    @apply rounded-2xl border border-zinc-800/70 bg-gradient-to-b from-zinc-900/65 to-zinc-950/80 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.04)];
+  }
+
+  .panel-muted {
+    @apply rounded-xl border border-zinc-800/60 bg-zinc-950/70 backdrop-blur-md;
+  }
+
+  .dash-empty {
+    @apply rounded-2xl border border-dashed border-zinc-800/80 bg-zinc-950/50;
+  }
+
+  .section-label {
+    @apply font-mono text-[11px] tracking-[0.24em] text-zinc-500 uppercase;
+  }
+
+  .metric-tile {
+    @apply rounded-2xl border border-zinc-800/70 bg-zinc-950/55 px-4 py-4 backdrop-blur-md;
+  }
+
+  .hero-sheen {
+    background-image:
+      linear-gradient(135deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0)),
+      radial-gradient(circle at top right, rgba(251, 191, 36, 0.11), transparent 12rem);
   }
 }
