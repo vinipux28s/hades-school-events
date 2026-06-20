@@ -57,37 +57,37 @@ export function CreateEventPage({
   }
 
   return (
-    <section className="bg-black text-zinc-100">
-      <div className="mx-auto max-w-7xl border-x border-zinc-800">
-        <div className="border-b border-zinc-800 px-5 py-5 lg:px-8">
+    <section className="px-4 pb-16 pt-8 text-zinc-100 sm:px-6 lg:px-8 lg:pt-10">
+      <div className="mx-auto max-w-7xl">
+        <div className="app-frame overflow-hidden p-6 sm:p-8">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-mono text-[11px] tracking-[0.24em] text-zinc-500 uppercase">{eventId ? "Edit event" : "Create draft"}</p>
-              <h1 className="mt-2 text-3xl font-medium tracking-tight text-zinc-50">
+              <h1 className="mt-2 text-3xl font-medium tracking-tight text-zinc-50 sm:text-4xl">
                 {eventId ? "Update organizer draft" : "Create organizer draft"}
               </h1>
             </div>
-            <Button className="rounded-none border-zinc-800 bg-black text-zinc-300 hover:bg-zinc-950" onClick={() => onNavigate("/dashboard/manage")} type="button" variant="outline">
+            <Button onClick={() => onNavigate("/dashboard/manage")} type="button" variant="outline">
               Back to management
             </Button>
           </div>
-        </div>
 
-        <div className="px-5 py-6 lg:px-8 lg:py-8">
-          {isLoading ? (
-            <div className="border border-zinc-800 p-6">
-              <div className="h-5 w-48 animate-pulse bg-zinc-900" />
-              <div className="mt-4 h-4 w-80 animate-pulse bg-zinc-900" />
-            </div>
-          ) : eventId && !event ? (
-            <EmptyPanel
-              description="The requested event could not be loaded. It may not exist, or the current role does not have access to it."
-              eyebrow="Unavailable"
-              title="Event not found."
-            />
-          ) : (
-            <EventForm error={error} event={event} isSubmitting={isSubmitting} mode={eventId ? "edit" : "create"} onCancel={() => onNavigate("/dashboard/manage")} onSubmit={handleSubmit} />
-          )}
+          <div className="mt-8">
+            {isLoading ? (
+              <div className="panel-card p-6">
+                <div className="h-5 w-48 animate-pulse rounded-full bg-zinc-900" />
+                <div className="mt-4 h-4 w-80 animate-pulse rounded-full bg-zinc-900" />
+              </div>
+            ) : eventId && !event ? (
+              <EmptyPanel
+                description="The requested event could not be loaded. It may not exist, or the current role does not have access to it."
+                eyebrow="Unavailable"
+                title="Event not found."
+              />
+            ) : (
+              <EventForm error={error} event={event} isSubmitting={isSubmitting} mode={eventId ? "edit" : "create"} onCancel={() => onNavigate("/dashboard/manage")} onSubmit={handleSubmit} />
+            )}
+          </div>
         </div>
       </div>
     </section>
