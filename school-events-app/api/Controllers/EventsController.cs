@@ -8,6 +8,7 @@ using api.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace api.Controllers;
 
@@ -53,7 +54,21 @@ public sealed class EventsController(
         var events = await eventsQuery
             .OrderBy(schoolEvent => schoolEvent.StartsAtUtc)
             .ThenBy(schoolEvent => schoolEvent.Id)
-            .Select(schoolEvent => EventResponse.FromEntity(schoolEvent))
+            .Select(schoolEvent => new EventResponse(
+                schoolEvent.Id,
+                schoolEvent.OrganizerId,
+                schoolEvent.Title,
+                schoolEvent.Description,
+                schoolEvent.Category,
+                schoolEvent.StartsAtUtc,
+                schoolEvent.EndsAtUtc,
+                schoolEvent.Location,
+                schoolEvent.Capacity,
+                schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Confirmed),
+                schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Waitlisted),
+                schoolEvent.Status,
+                schoolEvent.CreatedAtUtc,
+                schoolEvent.UpdatedAtUtc))
             .ToListAsync(cancellationToken);
 
         return Ok(events);
@@ -73,7 +88,14 @@ public sealed class EventsController(
             return NotFound();
         }
 
-        return Ok(EventResponse.FromEntity(schoolEvent));
+        var confirmedCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == id && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+        var waitlistCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == id && booking.Status == BookingStatus.Waitlisted,
+            cancellationToken);
+
+        return Ok(EventResponse.FromEntity(schoolEvent, confirmedCount, waitlistCount));
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
@@ -106,6 +128,74 @@ public sealed class EventsController(
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return CreatedAtAction(nameof(GetEvent), new { id = schoolEvent.Id }, EventResponse.FromEntity(schoolEvent));
+    }
+
+    [Authorize]
+    [HttpPost("{id:guid}/bookings")]
+    [ProducesResponseType<EventResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<EventResponse>> BookSpot(Guid id, CancellationToken cancellationToken)
+    {
+        var userId = GetAuthenticatedUserId();
+        var schoolEvent = await _dbContext.Events.FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        if (schoolEvent is null)
+        {
+            return NotFound();
+        }
+
+        if (schoolEvent.Status != EventStatus.Published)
+        {
+            return Conflict(CreateProblemDetails("Only published events can be booked."));
+        }
+
+        var hasActiveBooking = await _dbContext.Bookings.AnyAsync(
+            booking => booking.EventId == id
+                && booking.UserId == userId
+                && (booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.Waitlisted),
+            cancellationToken);
+
+        if (hasActiveBooking)
+        {
+            return Conflict(CreateProblemDetails("You already have an active booking for this event."));
+        }
+
+        var confirmedCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == id && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+
+        if (confirmedCount >= schoolEvent.Capacity)
+        {
+            return Conflict(CreateProblemDetails("This event is already at full capacity."));
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var booking = new Booking
+        {
+            Id = Guid.NewGuid(),
+            EventId = schoolEvent.Id,
+            UserId = userId,
+            Status = BookingStatus.Confirmed,
+            CreatedAtUtc = now,
+            ConfirmedAtUtc = now
+        };
+
+        _dbContext.Bookings.Add(booking);
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (TryMapBookingConflict(exception, out var detail))
+        {
+            return Conflict(CreateProblemDetails(detail));
+        }
+
+        return CreatedAtAction(
+            nameof(GetEvent),
+            new { id = schoolEvent.Id },
+            EventResponse.FromEntity(schoolEvent, confirmedCount + 1, 0));
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
@@ -176,5 +266,36 @@ public sealed class EventsController(
     private static string? NormalizeOptionalValue(string? value)
     {
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    private static bool TryMapBookingConflict(DbUpdateException exception, out string detail)
+    {
+        if (exception.InnerException is PostgresException postgresException)
+        {
+            if (postgresException.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                detail = "You already have an active booking for this event.";
+                return true;
+            }
+
+            if (postgresException.SqlState == PostgresErrorCodes.RaiseException)
+            {
+                detail = "This event is already at full capacity.";
+                return true;
+            }
+        }
+
+        detail = string.Empty;
+        return false;
+    }
+
+    private ProblemDetails CreateProblemDetails(string detail)
+    {
+        return new ProblemDetails
+        {
+            Status = StatusCodes.Status409Conflict,
+            Title = "Booking conflict",
+            Detail = detail
+        };
     }
 }
