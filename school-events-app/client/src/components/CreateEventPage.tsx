@@ -1,212 +1,95 @@
-import { FormEvent, useState } from "react";
-import { apiBaseUrl } from "../lib/runtime";
+import { useEffect, useState } from "react";
+
+import { EventForm } from "./dashboard/EventForm";
+import { Button } from "./ui/button";
+import { EmptyPanel } from "./dashboard/EmptyPanel";
+import { fetchEvent, upsertEvent } from "../lib/events";
 import type { AuthState } from "../types/auth";
-
-type EventFormState = {
-  title: string;
-  description: string;
-  category: string;
-  startsAt: string;
-  endsAt: string;
-  location: string;
-  capacity: string;
-  status: "Draft" | "Published";
-};
-
-const initialFormState: EventFormState = {
-  title: "",
-  description: "",
-  category: "",
-  startsAt: "",
-  endsAt: "",
-  location: "",
-  capacity: "30",
-  status: "Draft",
-};
+import type { EventDraftInput, EventSummary } from "../types/events";
 
 export function CreateEventPage({
   auth,
+  eventId,
   onNavigate,
 }: {
   auth: AuthState;
+  eventId: string;
   onNavigate: (route: string) => void;
 }) {
-  const [form, setForm] = useState<EventFormState>(initialFormState);
+  const [event, setEvent] = useState<EventSummary | null>(null);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  function updateField<K extends keyof EventFormState>(key: K, value: EventFormState[K]) {
-    setForm((current) => ({ ...current, [key]: value }));
-  }
+  useEffect(() => {
+    if (!eventId) {
+      setEvent(null);
+      return;
+    }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+    setIsLoading(true);
     setError("");
-    setSuccess("");
 
-    if (!form.startsAt || !form.endsAt) {
-      setError("Start and end time are required.");
-      return;
-    }
+    fetchEvent(eventId, auth)
+      .then((loaded) => {
+        setEvent(loaded);
+      })
+      .catch((caught) => {
+        setError(caught instanceof Error ? caught.message : "Unable to load the event.");
+      })
+      .finally(() => {
+        setIsLoading(false);
+      });
+  }, [eventId, auth]);
 
-    if (new Date(form.startsAt) >= new Date(form.endsAt)) {
-      setError("Start time must be earlier than end time.");
-      return;
-    }
-
+  async function handleSubmit(draft: EventDraftInput) {
     setIsSubmitting(true);
+    setError("");
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/events`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${auth.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          title: form.title.trim(),
-          description: form.description.trim(),
-          category: form.category.trim(),
-          startsAtUtc: new Date(form.startsAt).toISOString(),
-          endsAtUtc: new Date(form.endsAt).toISOString(),
-          location: form.location.trim() || null,
-          capacity: Number(form.capacity),
-          status: form.status === "Draft" ? 1 : 2,
-        }),
-      });
-
-      if (!response.ok) {
-        const problem = await response.json().catch(() => null);
-        throw new Error(problem?.detail ?? "Unable to create the event.");
-      }
-
-      setForm(initialFormState);
-      setSuccess("Event created successfully.");
+      const saved = await upsertEvent(auth, draft, eventId || undefined);
+      onNavigate(`/dashboard/manage?event=${saved.id}`);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to create the event.");
+      setError(caught instanceof Error ? caught.message : "Unable to save the event.");
     } finally {
       setIsSubmitting(false);
     }
   }
 
   return (
-    <section className="create-event-page">
-      <div className="page-header">
-        <div>
-          <p className="eyebrow">Organizer tools</p>
-          <h1>Create an event</h1>
-          <p className="muted-copy">
-            Draft an event, choose whether it starts as a draft or goes live immediately, and publish it under your
-            organizer account.
-          </p>
+    <section className="bg-black text-zinc-100">
+      <div className="mx-auto max-w-7xl border-x border-zinc-800">
+        <div className="border-b border-zinc-800 px-5 py-5 lg:px-8">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-mono text-[11px] tracking-[0.24em] text-zinc-500 uppercase">{eventId ? "Edit event" : "Create draft"}</p>
+              <h1 className="mt-2 text-3xl font-medium tracking-tight text-zinc-50">
+                {eventId ? "Update organizer draft" : "Create organizer draft"}
+              </h1>
+            </div>
+            <Button className="rounded-none border-zinc-800 bg-black text-zinc-300 hover:bg-zinc-950" onClick={() => onNavigate("/dashboard/manage")} type="button" variant="outline">
+              Back to management
+            </Button>
+          </div>
         </div>
-        <button className="secondary-button" type="button" onClick={() => onNavigate("/")}>
-          Back to dashboard
-        </button>
+
+        <div className="px-5 py-6 lg:px-8 lg:py-8">
+          {isLoading ? (
+            <div className="border border-zinc-800 p-6">
+              <div className="h-5 w-48 animate-pulse bg-zinc-900" />
+              <div className="mt-4 h-4 w-80 animate-pulse bg-zinc-900" />
+            </div>
+          ) : eventId && !event ? (
+            <EmptyPanel
+              description="The requested event could not be loaded. It may not exist, or the current role does not have access to it."
+              eyebrow="Unavailable"
+              title="Event not found."
+            />
+          ) : (
+            <EventForm error={error} event={event} isSubmitting={isSubmitting} mode={eventId ? "edit" : "create"} onCancel={() => onNavigate("/dashboard/manage")} onSubmit={handleSubmit} />
+          )}
+        </div>
       </div>
-
-      <form className="create-event-form" onSubmit={handleSubmit}>
-        <div className="create-event-grid">
-          <label className="field-span-2">
-            Title
-            <input
-              value={form.title}
-              onChange={(event) => updateField("title", event.currentTarget.value)}
-              minLength={2}
-              maxLength={200}
-              required
-            />
-          </label>
-
-          <label>
-            Category
-            <input
-              value={form.category}
-              onChange={(event) => updateField("category", event.currentTarget.value)}
-              minLength={2}
-              maxLength={100}
-              required
-            />
-          </label>
-
-          <label>
-            Capacity
-            <input
-              value={form.capacity}
-              onChange={(event) => updateField("capacity", event.currentTarget.value)}
-              type="number"
-              min={1}
-              required
-            />
-          </label>
-
-          <label>
-            Start time
-            <input
-              value={form.startsAt}
-              onChange={(event) => updateField("startsAt", event.currentTarget.value)}
-              type="datetime-local"
-              required
-            />
-          </label>
-
-          <label>
-            End time
-            <input
-              value={form.endsAt}
-              onChange={(event) => updateField("endsAt", event.currentTarget.value)}
-              type="datetime-local"
-              required
-            />
-          </label>
-
-          <label className="field-span-2">
-            Location
-            <input
-              value={form.location}
-              onChange={(event) => updateField("location", event.currentTarget.value)}
-              maxLength={300}
-              placeholder="Auditorium, Building B, online..."
-            />
-          </label>
-
-          <label className="field-span-2">
-            Description
-            <textarea
-              value={form.description}
-              onChange={(event) => updateField("description", event.currentTarget.value)}
-              minLength={2}
-              maxLength={4000}
-              rows={7}
-              required
-            />
-          </label>
-
-          <label>
-            Status
-            <select
-              value={form.status}
-              onChange={(event) => updateField("status", event.currentTarget.value as EventFormState["status"])}
-            >
-              <option value="Draft">Draft</option>
-              <option value="Published">Published</option>
-            </select>
-          </label>
-        </div>
-
-        {error ? <p className="form-error">{error}</p> : null}
-        {success ? <p className="form-success-dark">{success}</p> : null}
-
-        <div className="create-event-actions">
-          <button className="primary-button" type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Creating..." : "Create event"}
-          </button>
-          <button className="secondary-button" type="button" onClick={() => onNavigate("/")}>
-            Cancel
-          </button>
-        </div>
-      </form>
     </section>
   );
 }
