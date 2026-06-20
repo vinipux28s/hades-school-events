@@ -36,7 +36,7 @@ public sealed class EventsController(
 
         if (!string.IsNullOrWhiteSpace(request.Category))
         {
-            var normalizedCategory = request.Category.Trim();
+            var normalizedCategory = $"%{request.Category.Trim()}%";
             eventsQuery = eventsQuery.Where(schoolEvent => EF.Functions.ILike(schoolEvent.Category, normalizedCategory));
         }
 
