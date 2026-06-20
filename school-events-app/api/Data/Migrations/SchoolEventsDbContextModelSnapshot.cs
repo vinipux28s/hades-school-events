@@ -74,6 +74,11 @@ namespace api.Data.Migrations
                     b.Property<int>("Capacity")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -112,7 +117,7 @@ namespace api.Data.Migrations
 
                     b.HasIndex("Title");
 
-                    b.HasIndex("Status", "StartsAtUtc");
+                    b.HasIndex("Category", "Status", "StartsAtUtc");
 
                     b.HasIndex("OrganizerId", "Status", "StartsAtUtc");
 

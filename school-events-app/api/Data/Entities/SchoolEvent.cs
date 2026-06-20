@@ -12,6 +12,8 @@ public sealed class SchoolEvent
 
     public string Description { get; set; } = string.Empty;
 
+    public string Category { get; set; } = "General";
+
     public DateTimeOffset StartsAtUtc { get; set; }
 
     public DateTimeOffset EndsAtUtc { get; set; }

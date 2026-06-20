@@ -16,6 +16,11 @@ public sealed class UpsertEventRequest : IValidatableObject
     public string Description { get; set; } = string.Empty;
 
     [Required]
+    [MinLength(2)]
+    [MaxLength(100)]
+    public string Category { get; set; } = string.Empty;
+
+    [Required]
     public DateTimeOffset StartsAtUtc { get; set; }
 
     [Required]
