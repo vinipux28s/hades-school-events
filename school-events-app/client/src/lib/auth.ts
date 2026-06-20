@@ -87,6 +87,10 @@ export function isSuperAdmin(user: AuthUser) {
   return user.role === "SuperAdmin";
 }
 
+export function canManageEvents(user: AuthUser) {
+  return user.role === "Organizer" || user.role === "SuperAdmin";
+}
+
 function normalizeLinkedProviders(providers: unknown[]): IdentityProvider[] {
   return providers
     .map((provider) => {

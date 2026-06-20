@@ -1,10 +1,18 @@
 import { useEffect, useState } from "react";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { AuthForm } from "./components/AuthForm";
+import { CreateEventPage } from "./components/CreateEventPage";
 import { Dashboard } from "./components/Dashboard";
 import { PasswordOnboarding } from "./components/PasswordOnboarding";
 import { authStorageKey } from "./lib/runtime";
-import { decodeJwtUser, hasLocalPassword, normalizeAuthResponse, persistAuth, readStoredAuth } from "./lib/auth";
+import {
+  canManageEvents,
+  decodeJwtUser,
+  hasLocalPassword,
+  normalizeAuthResponse,
+  persistAuth,
+  readStoredAuth,
+} from "./lib/auth";
 import type { AuthResponse, AuthState } from "./types/auth";
 import "./App.css";
 
@@ -124,6 +132,8 @@ function App() {
         <AuthForm mode="login" onAuthenticated={handleAuthenticated} onNavigate={navigate} />
       ) : route === "/signup" && !auth.token ? (
         <AuthForm mode="signup" onAuthenticated={handleAuthenticated} onNavigate={navigate} />
+      ) : route === "/events/new" && auth.token && auth.user && canManageEvents(auth.user) ? (
+        <CreateEventPage auth={auth} onNavigate={navigate} />
       ) : auth.token && auth.user && !hasLocalPassword(auth.user) ? (
         <PasswordOnboarding auth={auth} onAuthenticated={handleAuthenticated} onLogout={handleLogout} />
       ) : (

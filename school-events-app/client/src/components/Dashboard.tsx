@@ -1,4 +1,4 @@
-import { isSuperAdmin } from "../lib/auth";
+import { canManageEvents, isSuperAdmin } from "../lib/auth";
 import type { AuthState } from "../types/auth";
 import { EventExplorer } from "./EventExplorer";
 import { SuperAdminPanel } from "./SuperAdminPanel";
@@ -33,6 +33,11 @@ export function Dashboard({
               <span>Role</span>
               <strong>{auth.user?.role ?? "Unknown"}</strong>
             </div>
+            {auth.user && canManageEvents(auth.user) ? (
+              <button className="primary-button compact-button" type="button" onClick={() => onNavigate("/events/new")}>
+                Create event
+              </button>
+            ) : null}
             <button className="secondary-button" type="button" onClick={onLogout}>
               Log out
             </button>

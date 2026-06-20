@@ -109,10 +109,22 @@ a {
   transform: none;
 }
 
+.compact-button {
+  min-height: 40px;
+  padding: 0 14px;
+}
+
 .dashboard,
 .auth-panel {
   width: min(1120px, 100%);
   margin: 92px auto 0;
+}
+
+.create-event-page {
+  width: min(1120px, 100%);
+  margin: 56px auto 0;
+  display: grid;
+  gap: 28px;
 }
 
 .dashboard {
@@ -204,6 +216,13 @@ h3 {
   align-items: end;
 }
 
+.page-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .event-explorer {
   display: grid;
   gap: 24px;
@@ -287,6 +306,65 @@ h3 {
 .admin-form input:focus {
   border-color: #d9e7b8;
   outline: 3px solid rgba(217, 231, 184, 0.24);
+}
+
+.create-event-form {
+  display: grid;
+  gap: 20px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(23, 33, 28, 0.12);
+  border-radius: 8px;
+  box-shadow: 0 24px 70px rgba(40, 57, 48, 0.12);
+  padding: 24px;
+}
+
+.create-event-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.create-event-form label {
+  color: #526158;
+  display: grid;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.create-event-form input,
+.create-event-form textarea,
+.create-event-form select {
+  border: 1px solid rgba(23, 33, 28, 0.18);
+  border-radius: 8px;
+  color: #17211c;
+  min-height: 46px;
+  padding: 0 12px;
+  width: 100%;
+  background: #fff;
+}
+
+.create-event-form textarea {
+  min-height: 180px;
+  padding: 12px;
+  resize: vertical;
+}
+
+.create-event-form input:focus,
+.create-event-form textarea:focus,
+.create-event-form select:focus {
+  border-color: #236249;
+  outline: 3px solid rgba(35, 98, 73, 0.16);
+}
+
+.field-span-2 {
+  grid-column: span 2;
+}
+
+.create-event-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .filters-header,
@@ -515,6 +593,12 @@ h3 {
   margin: 0;
 }
 
+.form-success-dark {
+  color: #236249;
+  font-weight: 700;
+  margin: 0;
+}
+
 .oauth-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -535,6 +619,8 @@ h3 {
   .nav-actions,
   .hero-actions,
   .profile-strip,
+  .page-header,
+  .create-event-actions,
   .filters-header,
   .filters-actions,
   .results-header,
@@ -547,6 +633,7 @@ h3 {
   .empty-dashboard,
   .dashboard-hero,
   .auth-panel,
+  .create-event-page,
   .admin-panel,
   .profile-strip {
     grid-template-columns: 1fr;
@@ -565,13 +652,19 @@ h3 {
   }
 
   .dashboard,
-  .auth-panel {
+  .auth-panel,
+  .create-event-page {
     margin-top: 56px;
   }
 
   .filters-grid,
+  .create-event-grid,
   .event-grid {
     grid-template-columns: 1fr;
+  }
+
+  .field-span-2 {
+    grid-column: span 1;
   }
 
   .primary-button,
