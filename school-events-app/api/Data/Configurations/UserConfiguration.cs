@@ -1,6 +1,8 @@
 using api.Data.Entities;
+using api.Data.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace api.Data.Configurations;
 
@@ -22,7 +24,9 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .IsRequired();
 
         builder.Property(user => user.Role)
-            .HasConversion<string>()
+            .HasConversion(new ValueConverter<UserRole, string>(
+                role => role.ToString(),
+                role => role == "Admin" ? UserRole.Organizer : Enum.Parse<UserRole>(role)))
             .HasMaxLength(32)
             .IsRequired();
 

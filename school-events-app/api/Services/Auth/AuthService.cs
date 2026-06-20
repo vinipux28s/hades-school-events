@@ -61,6 +61,7 @@ public sealed class AuthService(
             Id = Guid.NewGuid(),
             Email = email,
             DisplayName = displayName,
+            Role = UserRole.Student,
             CreatedAtUtc = now,
             UpdatedAtUtc = now
         };
@@ -257,6 +258,7 @@ public sealed class AuthService(
                 Id = Guid.NewGuid(),
                 Email = normalizedEmail,
                 DisplayName = NormalizeDisplayName(externalIdentity.DisplayName, normalizedEmail),
+                Role = UserRole.Student,
                 CreatedAtUtc = now,
                 UpdatedAtUtc = now
             };

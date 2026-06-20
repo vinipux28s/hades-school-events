@@ -4,6 +4,7 @@ using api.Contracts.Events;
 using api.Data;
 using api.Data.Entities;
 using api.Data.Enums;
+using api.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -75,7 +76,7 @@ public sealed class EventsController(
         return Ok(EventResponse.FromEntity(schoolEvent));
     }
 
-    [Authorize(Roles = nameof(UserRole.Admin))]
+    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
     [HttpPost]
     [ProducesResponseType<EventResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -107,7 +108,7 @@ public sealed class EventsController(
         return CreatedAtAction(nameof(GetEvent), new { id = schoolEvent.Id }, EventResponse.FromEntity(schoolEvent));
     }
 
-    [Authorize(Roles = nameof(UserRole.Admin))]
+    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
     [HttpPut("{id:guid}")]
     [ProducesResponseType<EventResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -139,7 +140,7 @@ public sealed class EventsController(
         return Ok(EventResponse.FromEntity(schoolEvent));
     }
 
-    [Authorize(Roles = nameof(UserRole.Admin))]
+    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

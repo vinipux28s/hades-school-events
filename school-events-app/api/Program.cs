@@ -1,5 +1,8 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Text;
 using api.Data;
+using api.Data.Seeding;
 using api.Data.Entities;
 using api.Options;
 using api.Services.Auth;
@@ -44,10 +47,16 @@ builder.Services
     .Bind(builder.Configuration.GetSection(ExternalAuthOptions.SectionName))
     .Validate(ExternalAuthOptionsValidation.IsValid, ExternalAuthOptionsValidation.Message)
     .ValidateOnStart();
+builder.Services
+    .AddOptions<SuperAdminSeedOptions>()
+    .Bind(builder.Configuration.GetSection(SuperAdminSeedOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<SuperAdminSeedInitializer>();
 builder.Services.AddHttpClient(AuthHttpClientNames.Google);
 builder.Services.AddHttpClient(AuthHttpClientNames.GitHub, client =>
 {
@@ -78,6 +87,8 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<SchoolEventsDbContext>();
     await dbContext.Database.MigrateAsync();
+    var superAdminSeedInitializer = scope.ServiceProvider.GetRequiredService<SuperAdminSeedInitializer>();
+    await superAdminSeedInitializer.InitializeAsync();
 }
 
 // Configure the HTTP request pipeline.
@@ -121,6 +132,8 @@ internal sealed class ConfigureJwtBearerOptions(IOptions<JwtOptions> jwtOptions)
             ValidIssuer = _jwtOptions.Issuer,
             ValidAudience = _jwtOptions.Audience,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtOptions.SigningKey)),
+            NameClaimType = JwtRegisteredClaimNames.Name,
+            RoleClaimType = ClaimTypes.Role,
             ClockSkew = TimeSpan.FromMinutes(1)
         };
     }
