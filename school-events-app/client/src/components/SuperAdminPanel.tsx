@@ -84,12 +84,13 @@ export function SuperAdminPanel({ auth }: { auth: AuthState }) {
           Student email
           <input
             value={state.email}
-            onChange={(event) =>
+            onChange={(event) => {
+              const { value } = event.currentTarget;
               setState((current) => ({
                 ...current,
-                email: event.currentTarget.value,
-              }))
-            }
+                email: value,
+              }));
+            }}
             type="email"
             maxLength={320}
             placeholder="student@school.edu"
