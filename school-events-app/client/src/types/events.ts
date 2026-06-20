@@ -10,6 +10,8 @@ export type EventSummary = {
   endsAtUtc: string;
   location: string | null;
   capacity: number;
+  confirmedCount: number;
+  waitlistCount: number;
   status: EventStatus;
   createdAtUtc: string;
   updatedAtUtc: string;

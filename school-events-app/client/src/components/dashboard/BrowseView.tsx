@@ -34,9 +34,10 @@ export function BrowseView({
   onOpenManagement: (eventId: string) => void;
 }) {
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? events[0] ?? null;
-  const detail = selectedEvent ? toEventDetail(selectedEvent, 0, 0) : null;
+  const detail = selectedEvent ? toEventDetail(selectedEvent) : null;
   const isStudent = auth.user?.role === "Student";
   const isOrganizer = auth.user?.role === "Organizer" || auth.user?.role === "SuperAdmin";
+  const isFull = detail ? detail.confirmedCount >= detail.capacity : false;
   const metrics = [
     { label: "Published now", value: String(events.length).padStart(2, "0") },
     { label: "Student access", value: "Open" },
@@ -123,9 +124,9 @@ export function BrowseView({
 
                 <div className="flex flex-col gap-3 sm:flex-row">
                   {isStudent ? (
-                    <Button disabled={actionPending} onClick={() => void onRegister(detail)} type="button">
+                    <Button disabled={actionPending || isFull} onClick={() => void onRegister(detail)} type="button">
                       <Ticket className="size-4" />
-                      Register
+                      {isFull ? "Event full" : "Book spot"}
                     </Button>
                   ) : null}
                   {isOrganizer ? (
@@ -165,7 +166,9 @@ export function BrowseView({
                   </div>
                   <div>
                     <dt className="font-mono text-[11px] tracking-[0.16em] text-zinc-500 uppercase">Audience state</dt>
-                    <dd className="mt-1 text-sm text-zinc-200">Published catalog, direct registration path, and role-safe detail surface.</dd>
+                    <dd className="mt-1 text-sm text-zinc-200">
+                      Published catalog, direct booking path, and live capacity feedback from confirmed bookings.
+                    </dd>
                   </div>
                   <div>
                     <dt className="font-mono text-[11px] tracking-[0.16em] text-zinc-500 uppercase">Event ID</dt>
@@ -176,9 +179,9 @@ export function BrowseView({
               <div className="hero-sheen panel-muted p-5">
                 <p className="font-mono text-[11px] tracking-[0.24em] text-zinc-500 uppercase">Student view notes</p>
                 <div className="mt-5 space-y-4 text-sm leading-7 text-zinc-400">
-                  <p>Students only browse published events, see clear capacity signals, and use direct registration actions.</p>
-                  <p>Confirmed and waitlist counts will surface here automatically once the backend exposes registration counts on the event detail surface.</p>
-                  <p>The current frontend is ready for the PDF-specified registration endpoints and degrades cleanly until they exist.</p>
+                  <p>Students only browse published events, see live capacity signals, and use a direct booking action.</p>
+                  <p>The booking control closes automatically once confirmed attendees reach the event capacity.</p>
+                  <p>Capacity and occupancy now reflect the API response instead of placeholder frontend values.</p>
                 </div>
               </div>
             </div>

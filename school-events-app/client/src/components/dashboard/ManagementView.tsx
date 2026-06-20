@@ -47,7 +47,13 @@ export function ManagementView({
 }) {
   const [previewMode, setPreviewMode] = useState<"edit" | "student">("edit");
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? events[0] ?? null;
-  const detail = selectedEvent ? toEventDetail(selectedEvent, confirmed.length, waitlist.length) : null;
+  const detail = selectedEvent
+    ? toEventDetail({
+        ...selectedEvent,
+        confirmedCount: confirmed.length,
+        waitlistCount: waitlist.length,
+      })
+    : null;
   const overview = detail
     ? [
         { label: "Confirmed", value: String(detail.confirmedCount).padStart(2, "0") },

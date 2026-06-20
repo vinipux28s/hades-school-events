@@ -187,7 +187,9 @@ export function Dashboard({
         return;
       }
 
-      setActionMessage("Registration request submitted.");
+      setEvents((current) => current.map((entry) => (entry.id === result.event.id ? result.event : entry)));
+      setActionMessage("Spot booked.");
+      await refreshEvents();
       if (section === "registrations") {
         await refreshMyRegistrations();
       }

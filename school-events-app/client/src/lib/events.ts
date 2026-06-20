@@ -87,18 +87,19 @@ export function normalizeEventSummary(event: EventApiResponse): EventSummary {
     endsAtUtc: normalizeScalarValue(event.endsAtUtc),
     location: typeof event.location === "string" ? event.location : null,
     capacity: typeof event.capacity === "number" ? event.capacity : 0,
+    confirmedCount: normalizeOptionalNumber(event.confirmedCount) ?? 0,
+    waitlistCount: normalizeOptionalNumber(event.waitlistCount) ?? 0,
     status: normalizeEventStatus(event.status),
     createdAtUtc: normalizeScalarValue(event.createdAtUtc),
     updatedAtUtc: normalizeScalarValue(event.updatedAtUtc),
   };
 }
 
-export function toEventDetail(event: EventSummary, confirmedCount: number, waitlistCount: number): EventDetail {
+export function toEventDetail(event: EventSummary): EventDetail {
   return {
     ...event,
-    confirmedCount,
-    waitlistCount,
-    occupancyPercent: event.capacity > 0 ? Math.min(100, Math.round((confirmedCount / event.capacity) * 100)) : 0,
+    occupancyPercent:
+      event.capacity > 0 ? Math.min(100, Math.round((event.confirmedCount / event.capacity) * 100)) : 0,
   };
 }
 
@@ -246,7 +247,7 @@ export async function fetchMyRegistrations(auth: AuthState) {
 }
 
 export async function registerForEvent(auth: AuthState, eventId: string) {
-  const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/registrations`, {
+  const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/bookings`, {
     method: "POST",
     headers: {
       ...buildHeaders(auth),
@@ -262,7 +263,10 @@ export async function registerForEvent(auth: AuthState, eventId: string) {
     throw new Error(await readProblemDetail(response, "Unable to register for this event."));
   }
 
-  return { supported: true as const };
+  return {
+    supported: true as const,
+    event: normalizeEventSummary((await response.json()) as EventApiResponse),
+  };
 }
 
 export async function cancelRegistration(auth: AuthState, registrationId: string) {
