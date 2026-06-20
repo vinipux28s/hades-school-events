@@ -1,0 +1,173 @@
+import { ArrowUpRight, RefreshCw, Ticket } from "lucide-react";
+
+import { CapacityLine } from "./CapacityLine";
+import { EmptyPanel } from "./EmptyPanel";
+import { StatusChip } from "./StatusChip";
+import { Button } from "@/components/ui/button";
+import { formatEventDateRange, formatAbsoluteTimestamp, toEventDetail } from "@/lib/events";
+import type { AuthState } from "@/types/auth";
+import type { EventSummary } from "@/types/events";
+
+export function BrowseView({
+  auth,
+  events,
+  selectedEventId,
+  isLoading,
+  error,
+  actionMessage,
+  actionPending,
+  onRefresh,
+  onSelectEvent,
+  onRegister,
+  onOpenManagement,
+}: {
+  auth: AuthState;
+  events: EventSummary[];
+  selectedEventId: string;
+  isLoading: boolean;
+  error: string;
+  actionMessage: string;
+  actionPending: boolean;
+  onRefresh: () => Promise<void> | void;
+  onSelectEvent: (eventId: string) => void;
+  onRegister: (event: EventSummary) => Promise<void> | void;
+  onOpenManagement: (eventId: string) => void;
+}) {
+  const selectedEvent = events.find((event) => event.id === selectedEventId) ?? events[0] ?? null;
+  const detail = selectedEvent ? toEventDetail(selectedEvent, 0, 0) : null;
+  const isStudent = auth.user?.role === "Student";
+  const isOrganizer = auth.user?.role === "Organizer" || auth.user?.role === "SuperAdmin";
+
+  return (
+    <div className="grid min-h-[calc(100vh-140px)] lg:grid-cols-[340px_minmax(0,1fr)]">
+      <section className="border-b border-zinc-800 lg:border-r lg:border-b-0">
+        <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
+          <div>
+            <p className="font-mono text-[11px] tracking-[0.24em] text-zinc-500 uppercase">Published events</p>
+            <h2 className="mt-2 text-lg font-medium tracking-tight text-zinc-100">Browse Events</h2>
+          </div>
+          <Button className="rounded-none border-zinc-800 bg-black text-zinc-300 hover:bg-zinc-950" onClick={() => void onRefresh()} size="icon" type="button" variant="outline">
+            <RefreshCw className="size-4" />
+          </Button>
+        </div>
+
+        {error ? <div className="border-b border-zinc-800 px-5 py-3 text-sm text-red-400">{error}</div> : null}
+
+        <div className="divide-y divide-zinc-800">
+          {isLoading ? (
+            Array.from({ length: 6 }).map((_, index) => (
+              <div className="px-5 py-4" key={index}>
+                <div className="h-4 w-24 animate-pulse bg-zinc-900" />
+                <div className="mt-3 h-5 w-3/4 animate-pulse bg-zinc-900" />
+                <div className="mt-3 h-4 w-1/2 animate-pulse bg-zinc-900" />
+              </div>
+            ))
+          ) : events.length > 0 ? (
+            events.map((event) => (
+              <button
+                className="w-full px-5 py-4 text-left transition hover:bg-zinc-950"
+                key={event.id}
+                onClick={() => onSelectEvent(event.id)}
+                type="button"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="font-mono text-[11px] tracking-[0.16em] text-zinc-500 uppercase">{event.category}</p>
+                    <h3 className="mt-2 text-sm font-medium tracking-tight text-zinc-100">{event.title}</h3>
+                    <p className="mt-2 font-mono text-[11px] text-zinc-500">{formatAbsoluteTimestamp(event.startsAtUtc)}</p>
+                  </div>
+                  {selectedEvent?.id === event.id ? <span className="font-mono text-[11px] text-zinc-400">[ ACTIVE ]</span> : null}
+                </div>
+              </button>
+            ))
+          ) : (
+            <EmptyPanel
+              description="No published events are available yet. Once organizers publish drafts, they appear here."
+              eyebrow="Catalog empty"
+              title="Nothing to browse."
+            />
+          )}
+        </div>
+      </section>
+
+      <section>
+        {detail ? (
+          <div className="flex h-full flex-col">
+            <div className="border-b border-zinc-800 px-5 py-5">
+              <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <StatusChip status={detail.status} />
+                    <span className="font-mono text-[11px] tracking-[0.16em] text-zinc-500 uppercase">{detail.category}</span>
+                  </div>
+                  <h1 className="text-3xl font-medium tracking-tight text-zinc-50">{detail.title}</h1>
+                  <p className="max-w-3xl text-sm leading-6 text-zinc-400">{detail.description}</p>
+                </div>
+
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  {isStudent ? (
+                    <Button className="rounded-none border border-zinc-100 bg-zinc-100 text-black hover:bg-zinc-200" disabled={actionPending} onClick={() => void onRegister(detail)} type="button">
+                      <Ticket className="size-4" />
+                      Register
+                    </Button>
+                  ) : null}
+                  {isOrganizer ? (
+                    <Button className="rounded-none border-zinc-800 bg-black text-zinc-300 hover:bg-zinc-950" onClick={() => onOpenManagement(detail.id)} type="button" variant="outline">
+                      <ArrowUpRight className="size-4" />
+                      Open in management
+                    </Button>
+                  ) : null}
+                  {!auth.token ? (
+                    <div className="border border-zinc-800 px-3 py-2 font-mono text-[11px] tracking-[0.16em] text-zinc-500 uppercase">
+                      Sign in to register
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            <div className="border-b border-zinc-800 px-5 py-4">
+              <CapacityLine capacity={detail.capacity} confirmedCount={detail.confirmedCount} waitlistCount={detail.waitlistCount} />
+            </div>
+
+            {actionMessage ? <div className="border-b border-zinc-800 px-5 py-3 text-sm text-zinc-400">{actionMessage}</div> : null}
+
+            <div className="grid flex-1 divide-y divide-zinc-800 xl:grid-cols-2 xl:divide-x xl:divide-y-0">
+              <div className="px-5 py-5">
+                <p className="font-mono text-[11px] tracking-[0.24em] text-zinc-500 uppercase">Event detail</p>
+                <dl className="mt-5 grid gap-4">
+                  <div>
+                    <dt className="font-mono text-[11px] tracking-[0.16em] text-zinc-500 uppercase">Schedule</dt>
+                    <dd className="mt-1 text-sm text-zinc-200">{formatEventDateRange(detail.startsAtUtc, detail.endsAtUtc)}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-mono text-[11px] tracking-[0.16em] text-zinc-500 uppercase">Location</dt>
+                    <dd className="mt-1 text-sm text-zinc-200">{detail.location || "TBA"}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-mono text-[11px] tracking-[0.16em] text-zinc-500 uppercase">Event ID</dt>
+                    <dd className="mt-1 font-mono text-xs text-zinc-400">{detail.id}</dd>
+                  </div>
+                </dl>
+              </div>
+              <div className="px-5 py-5">
+                <p className="font-mono text-[11px] tracking-[0.24em] text-zinc-500 uppercase">Student view notes</p>
+                <div className="mt-5 space-y-4 text-sm leading-6 text-zinc-400">
+                  <p>Students only browse published events, see clear capacity signals, and use direct registration actions.</p>
+                  <p>Confirmed and waitlist counts will surface here automatically once the backend exposes registration counts on the event detail surface.</p>
+                  <p>The current frontend is ready for the PDF-specified registration endpoints and degrades cleanly until they exist.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <EmptyPanel
+            description="Select a published event from the left rail to inspect its schedule, capacity, and student-facing detail."
+            eyebrow="No selection"
+            title="Choose an event."
+          />
+        )}
+      </section>
+    </div>
+  );
+}
