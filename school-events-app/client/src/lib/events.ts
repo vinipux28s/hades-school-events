@@ -193,6 +193,8 @@ export async function publishEvent(auth: AuthState, event: EventSummary) {
     throw new Error(await readProblemDetail(publishResponse, "Unable to publish the event."));
   }
 
+  // The current backend still uses the generic event update surface, so the UI falls back
+  // to a status update until the PDF-specified publish endpoint lands.
   return upsertEvent(auth, eventToDraftInput({ ...event, status: "Published" }), event.id);
 }
 
@@ -210,6 +212,8 @@ export async function cancelEvent(auth: AuthState, event: EventSummary) {
     throw new Error(await readProblemDetail(cancelResponse, "Unable to cancel the event."));
   }
 
+  // Same compatibility path as publish: preserve the organizer control now, then swap
+  // to the dedicated cancel endpoint automatically once the API exposes it.
   return upsertEvent(auth, eventToDraftInput({ ...event, status: "Cancelled" }), event.id);
 }
 
