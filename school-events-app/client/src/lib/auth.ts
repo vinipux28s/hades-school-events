@@ -8,14 +8,24 @@ export function readStoredAuth(): AuthState {
   }
 
   try {
-    const parsed = JSON.parse(stored) as AuthState;
-    const token = parsed.token ?? "";
+    const parsed = JSON.parse(stored) as AuthState & { accessToken?: unknown };
+    const token =
+      (typeof parsed.token === "string" && parsed.token) ||
+      (typeof parsed.accessToken === "string" && parsed.accessToken) ||
+      "";
     const decodedUser = token ? decodeJwtUser(token) : null;
-
-    return {
+    const normalizedAuth = {
       token,
       user: decodedUser ?? (parsed.user ? normalizeAuthUser(parsed.user) : null),
     };
+
+    // Migrate older storage payloads that used `accessToken` so protected API
+    // requests continue to send the bearer token after a refresh.
+    if (parsed.token !== normalizedAuth.token) {
+      persistAuth(normalizedAuth);
+    }
+
+    return normalizedAuth;
   } catch {
     localStorage.removeItem(authStorageKey);
     return { token: "", user: null };
