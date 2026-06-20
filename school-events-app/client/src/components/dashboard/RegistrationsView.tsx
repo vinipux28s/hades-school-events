@@ -9,6 +9,7 @@ export function RegistrationsView({
   registrations,
   isLoading,
   error,
+  actionMessage,
   supported,
   actionPendingId,
   onRefresh,
@@ -17,6 +18,7 @@ export function RegistrationsView({
   registrations: MyRegistration[];
   isLoading: boolean;
   error: string;
+  actionMessage: string;
   supported: boolean;
   actionPendingId: string;
   onRefresh: () => Promise<void> | void;
@@ -36,13 +38,14 @@ export function RegistrationsView({
         </div>
 
         {error ? <div className="border-b border-zinc-800/70 px-5 py-3 text-sm text-red-300">{error}</div> : null}
+        {actionMessage ? <div className="border-b border-zinc-800/70 px-5 py-3 text-sm text-zinc-300">{actionMessage}</div> : null}
 
         {!supported ? (
           <div className="p-4 sm:p-5">
             <EmptyPanel
-              description="The UI is wired for `GET /registrations/me`, but the current backend does not expose it yet. Once that endpoint lands, this panel will populate automatically."
-              eyebrow="Endpoint pending"
-              title="Registration history is not available yet."
+              description="Your confirmed seats, waitlist entries, and cancelled registrations appear here with queue position when applicable."
+              eyebrow="No data"
+              title="Registration history is not available."
             />
           </div>
         ) : isLoading ? (
@@ -107,7 +110,7 @@ export function RegistrationsView({
                         variant="destructive"
                       >
                         <X className="size-4" />
-                        Cancel
+                        {registration.status === "Waitlisted" ? "Leave waitlist" : "Cancel seat"}
                       </Button>
                     ) : (
                       <span className="font-mono text-xs text-zinc-600">Closed</span>
@@ -146,11 +149,11 @@ export function RegistrationsView({
                         <Button
                           disabled={actionPendingId === registration.id}
                           onClick={() => void onCancel(registration)}
-                          type="button"
-                          variant="destructive"
-                        >
-                          <X className="size-4" />
-                          Cancel
+                        type="button"
+                        variant="destructive"
+                      >
+                        <X className="size-4" />
+                          {registration.status === "Waitlisted" ? "Leave waitlist" : "Cancel seat"}
                         </Button>
                       ) : (
                         <span className="font-mono text-xs text-zinc-600">Closed</span>

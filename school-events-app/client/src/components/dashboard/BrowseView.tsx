@@ -124,9 +124,9 @@ export function BrowseView({
 
                 <div className="flex flex-col gap-3 sm:flex-row">
                   {isStudent ? (
-                    <Button disabled={actionPending || isFull} onClick={() => void onRegister(detail)} type="button">
+                    <Button disabled={actionPending} onClick={() => void onRegister(detail)} type="button">
                       <Ticket className="size-4" />
-                      {isFull ? "Event full" : "Book spot"}
+                      {isFull ? "Join waitlist" : "Book spot"}
                     </Button>
                   ) : null}
                   {isOrganizer ? (
@@ -180,7 +180,7 @@ export function BrowseView({
                 <p className="font-mono text-[11px] tracking-[0.24em] text-zinc-500 uppercase">Student view notes</p>
                 <div className="mt-5 space-y-4 text-sm leading-7 text-zinc-400">
                   <p>Students only browse published events, see live capacity signals, and use a direct booking action.</p>
-                  <p>The booking control closes automatically once confirmed attendees reach the event capacity.</p>
+                  <p>Once confirmed seats are full, the same action places the student on the FIFO waitlist instead of blocking the request.</p>
                   <p>Capacity and occupancy now reflect the API response instead of placeholder frontend values.</p>
                 </div>
               </div>

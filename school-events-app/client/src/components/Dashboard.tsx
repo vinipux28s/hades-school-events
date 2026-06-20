@@ -187,12 +187,13 @@ export function Dashboard({
         return;
       }
 
-      setEvents((current) => current.map((entry) => (entry.id === result.event.id ? result.event : entry)));
-      setActionMessage("Spot booked.");
+      setActionMessage(
+        result.registration.status === "Confirmed"
+          ? "Seat confirmed."
+          : `Event is full. You were added to the waitlist at position ${result.registration.waitlistPosition ?? "?"}.`,
+      );
       await refreshEvents();
-      if (section === "registrations") {
-        await refreshMyRegistrations();
-      }
+      await refreshMyRegistrations();
     } catch (caught) {
       setActionMessage(caught instanceof Error ? caught.message : "Unable to register.");
     } finally {
@@ -211,7 +212,16 @@ export function Dashboard({
         return;
       }
 
+      setActionMessage(
+        registration.status === "Confirmed"
+          ? "Registration cancelled. The next waitlisted student was promoted if one was waiting."
+          : "Waitlist entry cancelled.",
+      );
+      await refreshEvents();
       await refreshMyRegistrations();
+      if (section === "manage" && manageSelection) {
+        await refreshOrganizerCollections(manageSelection);
+      }
     } catch (caught) {
       setRegistrationsError(caught instanceof Error ? caught.message : "Unable to cancel this registration.");
     } finally {
@@ -291,6 +301,7 @@ export function Dashboard({
             auth.user?.role === "Student" ? (
               <RegistrationsView
                 actionPendingId={registrationActionId}
+                actionMessage={actionMessage}
                 error={registrationsError}
                 isLoading={registrationsLoading}
                 onCancel={handleCancelStudentRegistration}

@@ -9,6 +9,7 @@ import type {
   EventSummary,
   MyRegistration,
   OrganizerRegistration,
+  RegistrationMutationResult,
 } from "../types/events";
 
 export function buildEventQuery(filters: EventFilters) {
@@ -247,7 +248,7 @@ export async function fetchMyRegistrations(auth: AuthState) {
 }
 
 export async function registerForEvent(auth: AuthState, eventId: string) {
-  const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/bookings`, {
+  const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/registrations`, {
     method: "POST",
     headers: {
       ...buildHeaders(auth),
@@ -265,7 +266,7 @@ export async function registerForEvent(auth: AuthState, eventId: string) {
 
   return {
     supported: true as const,
-    event: normalizeEventSummary((await response.json()) as EventApiResponse),
+    registration: normalizeRegistrationMutation((await response.json()) as Record<string, unknown>),
   };
 }
 
@@ -372,6 +373,17 @@ function normalizeMyRegistration(entry: Record<string, unknown>): MyRegistration
     startsAtUtc: normalizeScalarValue(entry.startsAtUtc),
     endsAtUtc: normalizeScalarValue(entry.endsAtUtc),
     location: typeof entry.location === "string" ? entry.location : null,
+  };
+}
+
+function normalizeRegistrationMutation(entry: Record<string, unknown>): RegistrationMutationResult {
+  return {
+    id: normalizeScalarValue(entry.id),
+    eventId: normalizeScalarValue(entry.eventId),
+    userId: normalizeScalarValue(entry.userId),
+    status: normalizeRegistrationStatus(entry.status),
+    registeredAtUtc: normalizeScalarValue(entry.registeredAtUtc) || normalizeScalarValue(entry.createdAtUtc),
+    waitlistPosition: normalizeOptionalNumber(entry.waitlistPosition) ?? normalizeOptionalNumber(entry.position),
   };
 }
 

@@ -79,3 +79,12 @@ export type MyRegistration = {
   endsAtUtc: string;
   location: string | null;
 };
+
+export type RegistrationMutationResult = {
+  id: string;
+  eventId: string;
+  userId: string;
+  status: "Confirmed" | "Waitlisted" | "Cancelled";
+  registeredAtUtc: string;
+  waitlistPosition: number | null;
+};
