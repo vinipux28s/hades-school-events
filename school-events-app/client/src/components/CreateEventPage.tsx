@@ -72,7 +72,7 @@ export function CreateEventPage({
           endsAtUtc: new Date(form.endsAt).toISOString(),
           location: form.location.trim() || null,
           capacity: Number(form.capacity),
-          status: form.status,
+          status: form.status === "Draft" ? 1 : 2,
         }),
       });
 
