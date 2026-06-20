@@ -248,22 +248,22 @@ export function Dashboard({
   }
 
   return (
-    <div className="min-h-screen bg-black text-zinc-100">
-      <div className="grid min-h-screen lg:grid-cols-[288px_minmax(0,1fr)]">
+    <div className="px-3 py-3 text-zinc-100 sm:px-4 sm:py-4">
+      <div className="mx-auto grid min-h-[calc(100vh-1.5rem)] max-w-[1600px] gap-4 lg:grid-cols-[292px_minmax(0,1fr)]">
         <Sidebar auth={auth} currentSection={section} onNavigate={onNavigate} />
 
-        <div className="min-w-0">
-          <header className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
+        <div className="app-frame min-w-0 overflow-hidden">
+          <header className="flex flex-col gap-4 border-b border-zinc-800/70 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div>
               <p className="font-mono text-[11px] tracking-[0.24em] text-zinc-500 uppercase">School events center</p>
-              <h1 className="mt-2 text-xl font-medium tracking-tight text-zinc-100">
+              <h1 className="mt-2 text-xl font-medium tracking-tight text-zinc-100 sm:text-2xl">
                 {section === "browse" ? "Browse Events" : section === "registrations" ? "My Registrations" : "Event Management"}
               </h1>
             </div>
             <div className="flex items-center gap-3">
               {auth.user ? <span className="font-mono text-[11px] tracking-[0.16em] text-zinc-500 uppercase">{auth.user.role}</span> : null}
               {auth.token ? (
-                <Button className="rounded-none border-zinc-800 bg-black text-zinc-300 hover:bg-zinc-950" onClick={onLogout} type="button" variant="outline">
+                <Button onClick={onLogout} type="button" variant="outline">
                   <LogOut className="size-4" />
                   Log out
                 </Button>
@@ -297,11 +297,13 @@ export function Dashboard({
                 supported={registrationsSupported}
               />
             ) : (
-              <EmptyPanel
-                description="Transactional student registration history is intentionally hidden from organizer-facing navigation."
-                eyebrow="Role restricted"
-                title="This section is student-only."
-              />
+              <div className="p-4 sm:p-5">
+                <EmptyPanel
+                  description="Transactional student registration history is intentionally hidden from organizer-facing navigation."
+                  eyebrow="Role restricted"
+                  title="This section is student-only."
+                />
+              </div>
             )
           ) : isOrganizer ? (
             <ManagementView
@@ -323,11 +325,13 @@ export function Dashboard({
               waitlistSupported={waitlistSupported}
             />
           ) : (
-            <EmptyPanel
-              description="Only organizers and super admins can access the event management dashboard."
-              eyebrow="Role restricted"
-              title="Organizer tools unavailable."
-            />
+            <div className="p-4 sm:p-5">
+              <EmptyPanel
+                description="Only organizers and super admins can access the event management dashboard."
+                eyebrow="Role restricted"
+                title="Organizer tools unavailable."
+              />
+            </div>
           )}
         </div>
       </div>
