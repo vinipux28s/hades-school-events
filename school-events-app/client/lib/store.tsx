@@ -13,6 +13,7 @@ import {
   ApiError,
   cancelEvent as cancelEventRequest,
   cancelRegistration as cancelRegistrationRequest,
+  fetchAdminUsers,
   fetchEvent,
   fetchEvents,
   fetchMyRegistrations,
@@ -20,6 +21,7 @@ import {
   fetchOrganizerWaitlist,
   publishEvent as publishEventRequest,
   registerForEvent as registerForEventRequest,
+  updateAdminUserRole,
   upsertEvent,
   userFromAuth,
 } from "@/lib/api"
@@ -71,10 +73,12 @@ interface StoreContextValue {
   setLocalPassword: (password: string) => Promise<void>
   refreshEvents: () => Promise<void>
   loadOrganizerCollections: (eventId: string) => Promise<void>
+  loadAdminUsers: () => Promise<void>
   signup: (input: { name: string; email: string; password: string }) => Promise<User>
   login: (email: string, password: string) => Promise<User>
   logout: () => void
-  updateProfile: (input: { name: string; email: string }) => void
+  updateProfile: (input: { name: string }) => void
+  setUserRole: (userId: string, role: User["role"]) => Promise<User>
   createEvent: (input: EventInput) => Promise<SchoolEvent>
   updateEvent: (id: string, input: EventInput) => Promise<SchoolEvent>
   publishEvent: (id: string) => Promise<void>
@@ -145,6 +149,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     [auth, mergeRegistrations],
   )
+
+  const loadAdminUsers = useCallback(async () => {
+    const users = await fetchAdminUsers(auth)
+    setState((current) => ({
+      ...current,
+      users,
+    }))
+  }, [auth])
 
   const handleAuthenticated = useCallback(
     (response: AuthResponse) => {
@@ -271,14 +283,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   )
 
   const updateProfile = useCallback(
-    (input: { name: string; email: string }) => {
+    (input: { name: string }) => {
       if (!auth.user) throw new ApiError(401, "You must be signed in.")
       const nextAuth = {
         ...auth,
         user: {
           ...auth.user,
           displayName: input.name,
-          email: input.email,
         },
       }
       persistAuth(nextAuth)
@@ -288,6 +299,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...current,
         users: nextUser ? upsertUser(current.users, nextUser) : current.users,
       }))
+    },
+    [auth],
+  )
+
+  const setUserRole = useCallback(
+    async (userId: string, role: User["role"]) => {
+      const updatedUser = await updateAdminUserRole(auth, userId, role)
+      setState((current) => ({
+        ...current,
+        users: upsertUser(current.users, updatedUser),
+      }))
+      return updatedUser
     },
     [auth],
   )
@@ -386,10 +409,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setLocalPassword,
     refreshEvents,
     loadOrganizerCollections,
+    loadAdminUsers,
     signup,
     login,
     logout,
     updateProfile,
+    setUserRole,
     createEvent,
     updateEvent,
     publishEvent,

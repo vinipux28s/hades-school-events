@@ -1,5 +1,6 @@
 import { apiBaseUrl } from "@/lib/runtime"
 import type {
+  AdminUserApiResponse,
   AuthState,
   EventApiResponse,
   EventFilters,
@@ -157,6 +158,35 @@ export async function fetchMyRegistrations(auth: AuthState) {
   )
 }
 
+export async function fetchAdminUsers(auth: AuthState) {
+  const response = await fetch(`${apiBaseUrl}/api/admin/users`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load users.")
+  }
+
+  return ((await response.json()) as AdminUserApiResponse[]).map(normalizeAdminUser)
+}
+
+export async function updateAdminUserRole(auth: AuthState, userId: string, role: User["role"]) {
+  const response = await fetch(`${apiBaseUrl}/api/admin/users/${userId}/role`, {
+    method: "PUT",
+    headers: {
+      ...buildHeaders(auth),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ role: roleToNumber(role) }),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to update user role.")
+  }
+
+  return normalizeAdminUser((await response.json()) as AdminUserApiResponse)
+}
+
 export async function fetchOrganizerRegistrations(auth: AuthState, eventId: string) {
   const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/registrations`, {
     headers: buildHeaders(auth),
@@ -213,7 +243,18 @@ export function userFromAuth(auth: AuthState): User | null {
     id: auth.user.id,
     name: auth.user.displayName || auth.user.email,
     email: auth.user.email,
-    role: auth.user.role === "SuperAdmin" ? "superadmin" : auth.user.role === "Organizer" ? "organizer" : "student",
+    role: normalizeRole(auth.user.role),
+  }
+}
+
+export function normalizeAdminUser(entry: AdminUserApiResponse): User {
+  return {
+    id: normalizeScalarValue(entry.id),
+    name: normalizeScalarValue(entry.displayName),
+    email: normalizeScalarValue(entry.email),
+    role: normalizeRole(entry.role),
+    createdAt: normalizeScalarValue(entry.createdAtUtc),
+    updatedAt: normalizeScalarValue(entry.updatedAtUtc),
   }
 }
 
@@ -272,9 +313,21 @@ function normalizeRegistrationStatus(status: unknown): RegistrationStatus {
   return "CANCELLED"
 }
 
+function normalizeRole(role: unknown): User["role"] {
+  if (role === 3 || role === "3" || role === "SuperAdmin" || role === "SUPERADMIN") return "superadmin"
+  if (role === 2 || role === "2" || role === "Organizer" || role === "ORGANIZER") return "organizer"
+  return "student"
+}
+
 function statusToNumber(status: EventStatus) {
   if (status === "PUBLISHED") return 2
   if (status === "CANCELLED") return 3
+  return 1
+}
+
+function roleToNumber(role: User["role"]) {
+  if (role === "organizer") return 2
+  if (role === "superadmin") return 3
   return 1
 }
 

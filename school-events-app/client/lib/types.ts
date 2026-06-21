@@ -27,6 +27,8 @@ export interface User {
   email: string
   role: Role
   passwordHash?: string
+  createdAt?: string
+  updatedAt?: string
 }
 
 export type EventStatus = "DRAFT" | "PUBLISHED" | "CANCELLED"
@@ -145,4 +147,13 @@ export type EventApiResponse = {
   updatedAtUtc: unknown
   confirmedCount?: unknown
   waitlistCount?: unknown
+}
+
+export type AdminUserApiResponse = {
+  id: unknown
+  email: unknown
+  displayName: unknown
+  role: unknown
+  createdAtUtc: unknown
+  updatedAtUtc: unknown
 }
