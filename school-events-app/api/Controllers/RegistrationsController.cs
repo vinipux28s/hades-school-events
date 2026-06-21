@@ -55,7 +55,10 @@ public sealed class RegistrationsController(
 
         var freedConfirmedSeat = booking.Status == BookingStatus.Confirmed;
         booking.Status = BookingStatus.Cancelled;
+        booking.ConfirmedAtUtc = null;
         booking.CancelledAtUtc = now;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         if (freedConfirmedSeat)
         {
@@ -69,10 +72,10 @@ public sealed class RegistrationsController(
             {
                 promotedBooking.Status = BookingStatus.Confirmed;
                 promotedBooking.ConfirmedAtUtc = now;
+                promotedBooking.CancelledAtUtc = null;
+                await _dbContext.SaveChangesAsync(cancellationToken);
             }
         }
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         return NoContent();

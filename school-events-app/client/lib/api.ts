@@ -1,0 +1,309 @@
+import { apiBaseUrl } from "@/lib/runtime"
+import type {
+  AuthState,
+  EventApiResponse,
+  EventFilters,
+  EventInput,
+  EventStatus,
+  Registration,
+  RegistrationStatus,
+  SchoolEvent,
+  User,
+} from "@/lib/types"
+
+export class ApiError extends Error {
+  status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+    this.name = "ApiError"
+  }
+}
+
+export function buildEventQuery(filters: EventFilters) {
+  const params = new URLSearchParams()
+  if (filters.name) params.set("name", filters.name)
+  if (filters.category) params.set("category", filters.category)
+  if (filters.startDate) params.set("startDate", `${filters.startDate}T00:00:00Z`)
+  if (filters.endDate) params.set("endDate", `${filters.endDate}T23:59:59Z`)
+  const query = params.toString()
+  return query ? `?${query}` : ""
+}
+
+export async function fetchEvents(filters: EventFilters, auth: AuthState) {
+  const response = await fetch(`${apiBaseUrl}/api/events${buildEventQuery(filters)}`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load events.")
+  }
+
+  const events = ((await response.json()) as EventApiResponse[]).map(normalizeEvent)
+  return applyRoleVisibility(events, auth)
+}
+
+export async function fetchEvent(id: string, auth: AuthState) {
+  const response = await fetch(`${apiBaseUrl}/api/events/${id}`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load the event.")
+  }
+
+  return normalizeEvent((await response.json()) as EventApiResponse)
+}
+
+export async function upsertEvent(auth: AuthState, input: EventInput, eventId?: string) {
+  const response = await fetch(eventId ? `${apiBaseUrl}/api/events/${eventId}` : `${apiBaseUrl}/api/events`, {
+    method: eventId ? "PUT" : "POST",
+    headers: {
+      ...buildHeaders(auth),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      title: input.title.trim(),
+      description: input.description.trim(),
+      category: input.category.trim(),
+      startsAtUtc: new Date(input.startsAt).toISOString(),
+      endsAtUtc: new Date(input.endsAt).toISOString(),
+      location: input.location.trim() || null,
+      capacity: Number(input.capacity),
+      status: statusToNumber(input.status ?? "DRAFT"),
+    }),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, eventId ? "Unable to update the event." : "Unable to create the event.")
+  }
+
+  return normalizeEvent((await response.json()) as EventApiResponse)
+}
+
+export async function publishEvent(auth: AuthState, event: SchoolEvent) {
+  const response = await fetch(`${apiBaseUrl}/api/events/${event.id}/publish`, {
+    method: "POST",
+    headers: buildHeaders(auth),
+  })
+
+  if (response.ok) {
+    return response.status === 204 ? { ...event, status: "PUBLISHED" as const } : normalizeEvent((await response.json()) as EventApiResponse)
+  }
+
+  if (response.status !== 404) {
+    throw await toApiError(response, "Unable to publish the event.")
+  }
+
+  return upsertEvent(auth, { ...event, status: "PUBLISHED" }, event.id)
+}
+
+export async function cancelEvent(auth: AuthState, event: SchoolEvent) {
+  const response = await fetch(`${apiBaseUrl}/api/events/${event.id}/cancel`, {
+    method: "POST",
+    headers: buildHeaders(auth),
+  })
+
+  if (response.ok) {
+    return response.status === 204 ? { ...event, status: "CANCELLED" as const } : normalizeEvent((await response.json()) as EventApiResponse)
+  }
+
+  if (response.status !== 404) {
+    throw await toApiError(response, "Unable to cancel the event.")
+  }
+
+  return upsertEvent(auth, { ...event, status: "CANCELLED" }, event.id)
+}
+
+export async function registerForEvent(auth: AuthState, eventId: string) {
+  const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/registrations`, {
+    method: "POST",
+    headers: {
+      ...buildHeaders(auth),
+      "Content-Type": "application/json",
+    },
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to register for this event.")
+  }
+
+  return normalizeRegistration((await response.json()) as Record<string, unknown>)
+}
+
+export async function cancelRegistration(auth: AuthState, registrationId: string) {
+  const response = await fetch(`${apiBaseUrl}/api/registrations/${registrationId}`, {
+    method: "DELETE",
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to cancel this registration.")
+  }
+}
+
+export async function fetchMyRegistrations(auth: AuthState) {
+  const response = await fetch(`${apiBaseUrl}/api/registrations/me`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load your registrations.")
+  }
+
+  return ((await response.json()) as Array<Record<string, unknown>>).map((entry) =>
+    normalizeRegistration(entry, "student"),
+  )
+}
+
+export async function fetchOrganizerRegistrations(auth: AuthState, eventId: string) {
+  const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/registrations`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load confirmed registrations.")
+  }
+
+  return ((await response.json()) as Array<Record<string, unknown>>).map((entry) =>
+    normalizeRegistration({ ...entry, eventId }, "confirmed"),
+  )
+}
+
+export async function fetchOrganizerWaitlist(auth: AuthState, eventId: string) {
+  const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/waitlist`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load the waitlist.")
+  }
+
+  return ((await response.json()) as Array<Record<string, unknown>>).map((entry, index) =>
+    normalizeRegistration({ ...entry, eventId }, "waitlist", index),
+  )
+}
+
+export function normalizeEvent(event: EventApiResponse): SchoolEvent {
+  return {
+    id: normalizeScalarValue(event.id),
+    organizerId: normalizeScalarValue(event.organizerId),
+    title: normalizeScalarValue(event.title),
+    description: normalizeScalarValue(event.description),
+    category: normalizeScalarValue(event.category) || "General",
+    startsAt: normalizeScalarValue(event.startsAtUtc),
+    endsAt: normalizeScalarValue(event.endsAtUtc),
+    location: normalizeScalarValue(event.location),
+    capacity: normalizeOptionalNumber(event.capacity) ?? 0,
+    status: normalizeEventStatus(event.status),
+    createdAt: normalizeScalarValue(event.createdAtUtc),
+    updatedAt: normalizeScalarValue(event.updatedAtUtc),
+    confirmedCount: normalizeOptionalNumber(event.confirmedCount) ?? 0,
+    waitlistCount: normalizeOptionalNumber(event.waitlistCount) ?? 0,
+  }
+}
+
+export function userFromAuth(auth: AuthState): User | null {
+  if (!auth.user) {
+    return null
+  }
+
+  return {
+    id: auth.user.id,
+    name: auth.user.displayName || auth.user.email,
+    email: auth.user.email,
+    role: auth.user.role === "SuperAdmin" ? "superadmin" : auth.user.role === "Organizer" ? "organizer" : "student",
+  }
+}
+
+function normalizeRegistration(
+  entry: Record<string, unknown>,
+  source: "student" | "confirmed" | "waitlist" | "mutation" = "mutation",
+  index = 0,
+): Registration {
+  const status =
+    source === "confirmed" ? "CONFIRMED" : source === "waitlist" ? "WAITLISTED" : normalizeRegistrationStatus(entry.status)
+  const eventId = normalizeScalarValue(entry.eventId)
+  const userId = normalizeScalarValue(entry.userId)
+  return {
+    id: normalizeScalarValue(entry.id),
+    eventId,
+    userId,
+    eventTitle: normalizeScalarValue(entry.eventTitle) || normalizeScalarValue(entry.title),
+    userName:
+      normalizeScalarValue(entry.name) ||
+      normalizeScalarValue(entry.displayName) ||
+      normalizeScalarValue(entry.userName),
+    userEmail: normalizeScalarValue(entry.email),
+    status,
+    registeredAt:
+      normalizeScalarValue(entry.registeredAtUtc) ||
+      normalizeScalarValue(entry.createdAtUtc) ||
+      normalizeScalarValue(entry.confirmedAtUtc),
+    waitlistPosition:
+      source === "waitlist"
+        ? normalizeOptionalNumber(entry.position) ?? normalizeOptionalNumber(entry.waitlistPosition) ?? index + 1
+        : normalizeOptionalNumber(entry.waitlistPosition) ?? normalizeOptionalNumber(entry.position),
+    startsAt: normalizeScalarValue(entry.startsAtUtc),
+    endsAt: normalizeScalarValue(entry.endsAtUtc),
+    location: normalizeScalarValue(entry.location),
+  }
+}
+
+function applyRoleVisibility(events: SchoolEvent[], auth: AuthState) {
+  if (!auth.user || auth.user.role === "Student") {
+    return events.filter((event) => event.status === "PUBLISHED")
+  }
+
+  return events
+}
+
+function normalizeEventStatus(status: unknown): EventStatus {
+  if (status === 1 || status === "1" || status === "Draft" || status === "DRAFT") return "DRAFT"
+  if (status === 2 || status === "2" || status === "Published" || status === "PUBLISHED") return "PUBLISHED"
+  if (status === 3 || status === "3" || status === "Cancelled" || status === "CANCELLED") return "CANCELLED"
+  return "DRAFT"
+}
+
+function normalizeRegistrationStatus(status: unknown): RegistrationStatus {
+  if (status === 1 || status === "1" || status === "Confirmed" || status === "CONFIRMED") return "CONFIRMED"
+  if (status === 2 || status === "2" || status === "Waitlisted" || status === "WAITLISTED") return "WAITLISTED"
+  return "CANCELLED"
+}
+
+function statusToNumber(status: EventStatus) {
+  if (status === "PUBLISHED") return 2
+  if (status === "CANCELLED") return 3
+  return 1
+}
+
+function buildHeaders(auth: AuthState) {
+  const headers: Record<string, string> = {}
+  if (auth.token) {
+    headers.Authorization = `Bearer ${auth.token}`
+  }
+  return headers
+}
+
+async function toApiError(response: Response, fallback: string) {
+  const problem = await response.json().catch(() => null)
+  return new ApiError(response.status, typeof problem?.detail === "string" ? problem.detail : fallback)
+}
+
+function normalizeOptionalNumber(value: unknown) {
+  if (typeof value === "number" && Number.isFinite(value)) return value
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
+function normalizeScalarValue(value: unknown) {
+  if (Array.isArray(value)) {
+    const firstString = value.find((item): item is string => typeof item === "string" && item.length > 0)
+    return firstString ?? ""
+  }
+  return typeof value === "string" ? value : ""
+}

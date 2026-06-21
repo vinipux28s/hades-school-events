@@ -1,0 +1,471 @@
+"use client"
+
+import {
+  createContext,
+  startTransition,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react"
+import {
+  ApiError,
+  cancelEvent as cancelEventRequest,
+  cancelRegistration as cancelRegistrationRequest,
+  fetchEvent,
+  fetchEvents,
+  fetchMyRegistrations,
+  fetchOrganizerRegistrations,
+  fetchOrganizerWaitlist,
+  publishEvent as publishEventRequest,
+  registerForEvent as registerForEventRequest,
+  upsertEvent,
+  userFromAuth,
+} from "@/lib/api"
+import {
+  authStorageKey,
+  canManageEvents,
+  clearAuth,
+  decodeJwtUser,
+  normalizeAuthResponse,
+  persistAuth,
+  readStoredAuth,
+} from "@/lib/auth"
+import { apiBaseUrl } from "@/lib/runtime"
+import type {
+  AuthResponse,
+  AuthState,
+  DBState,
+  EventFilters,
+  EventInput,
+  Registration,
+  SchoolEvent,
+  User,
+} from "@/lib/types"
+
+export { ApiError }
+export const DEMO_LOGIN_PASSWORD = ""
+
+const emptyFilters: EventFilters = {
+  name: "",
+  category: "",
+  startDate: "",
+  endDate: "",
+}
+
+function emptyState(): DBState {
+  return { users: [], events: [], registrations: [], jobs: [], log: [], seeded: true }
+}
+
+interface StoreContextValue {
+  ready: boolean
+  state: DBState
+  auth: AuthState
+  currentUser: User | null
+  route: string
+  filters: EventFilters
+  setFilters: (filters: EventFilters) => void
+  navigate: (route: string) => void
+  handleAuthenticated: (response: AuthResponse) => void
+  setLocalPassword: (password: string) => Promise<void>
+  refreshEvents: () => Promise<void>
+  loadOrganizerCollections: (eventId: string) => Promise<void>
+  signup: (input: { name: string; email: string; password: string }) => Promise<User>
+  login: (email: string, password: string) => Promise<User>
+  logout: () => void
+  updateProfile: (input: { name: string; email: string }) => void
+  createEvent: (input: EventInput) => Promise<SchoolEvent>
+  updateEvent: (id: string, input: EventInput) => Promise<SchoolEvent>
+  publishEvent: (id: string) => Promise<void>
+  cancelEvent: (id: string) => Promise<void>
+  registerForEvent: (eventId: string) => Promise<Registration>
+  cancelRegistration: (registrationId: string) => Promise<void>
+  resetData: () => Promise<void>
+}
+
+const StoreContext = createContext<StoreContextValue | null>(null)
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false)
+  const [auth, setAuth] = useState<AuthState>({ token: "", user: null })
+  const [route, setRoute] = useState("/")
+  const [filters, setFilters] = useState<EventFilters>(emptyFilters)
+  const [state, setState] = useState<DBState>(emptyState)
+
+  const currentUser = useMemo(() => userFromAuth(auth), [auth])
+
+  const navigate = useCallback((nextRoute: string) => {
+    if (typeof window !== "undefined" && `${window.location.pathname}${window.location.search}` !== nextRoute) {
+      window.history.pushState({}, "", nextRoute)
+    }
+    startTransition(() => setRoute(nextRoute || "/"))
+  }, [])
+
+  const mergeRegistrations = useCallback((incoming: Registration[]) => {
+    setState((current) => {
+      const byId = new Map(current.registrations.map((registration) => [registration.id, registration]))
+      incoming.forEach((registration) => byId.set(registration.id, registration))
+      const usersById = new Map(current.users.map((user) => [user.id, user]))
+      incoming.forEach((registration) => {
+        if (registration.userId && (registration.userName || registration.userEmail)) {
+          usersById.set(registration.userId, {
+            id: registration.userId,
+            name: registration.userName || registration.userEmail || "Unknown",
+            email: registration.userEmail || "",
+            role: "student",
+          })
+        }
+      })
+      return {
+        ...current,
+        users: Array.from(usersById.values()),
+        registrations: Array.from(byId.values()),
+      }
+    })
+  }, [])
+
+  const refreshEvents = useCallback(async () => {
+    const events = await fetchEvents(filters, auth)
+    setState((current) => ({
+      ...current,
+      users: currentUser ? upsertUser(current.users, currentUser) : current.users,
+      events,
+    }))
+  }, [auth, currentUser, filters])
+
+  const loadOrganizerCollections = useCallback(
+    async (eventId: string) => {
+      if (!auth.token || !canManageEvents(auth.user)) return
+      const [confirmed, waitlist] = await Promise.all([
+        fetchOrganizerRegistrations(auth, eventId),
+        fetchOrganizerWaitlist(auth, eventId),
+      ])
+      mergeRegistrations([...confirmed, ...waitlist])
+    },
+    [auth, mergeRegistrations],
+  )
+
+  const handleAuthenticated = useCallback(
+    (response: AuthResponse) => {
+      const normalizedResponse = normalizeAuthResponse(response)
+      const nextAuth = { token: normalizedResponse.accessToken, user: normalizedResponse.user }
+      persistAuth(nextAuth)
+      setAuth(nextAuth)
+      const nextUser = userFromAuth(nextAuth)
+      setState((current) => ({
+        ...current,
+        users: nextUser ? upsertUser(current.users, nextUser) : current.users,
+      }))
+      navigate(resolvePostAuthRoute(nextAuth.user?.role))
+    },
+    [navigate],
+  )
+
+  useEffect(() => {
+    setRoute(`${window.location.pathname}${window.location.search}`)
+    const stored = readStoredAuth()
+    setAuth(stored)
+    const storedUser = userFromAuth(stored)
+    setState((current) => ({
+      ...current,
+      users: storedUser ? upsertUser(current.users, storedUser) : current.users,
+    }))
+
+    const onPopState = () => setRoute(`${window.location.pathname}${window.location.search}`)
+    window.addEventListener("popstate", onPopState)
+    setReady(true)
+    return () => window.removeEventListener("popstate", onPopState)
+  }, [])
+
+  useEffect(() => {
+    if (!ready) return
+    if (!route.startsWith("/callback")) return
+    const token = new URLSearchParams(window.location.search).get("token")
+    if (!token) return
+    const nextAuth = { token, user: decodeJwtUser(token) }
+    persistAuth(nextAuth)
+    setAuth(nextAuth)
+    navigate(resolvePostAuthRoute(nextAuth.user?.role))
+  }, [navigate, ready, route])
+
+  useEffect(() => {
+    if (!ready) return
+    void refreshEvents().catch(() => {
+      setState((current) => ({ ...current, events: [] }))
+    })
+  }, [ready, refreshEvents])
+
+  useEffect(() => {
+    if (!ready || !auth.token || auth.user?.role !== "Student") return
+    fetchMyRegistrations(auth)
+      .then(mergeRegistrations)
+      .catch(() => undefined)
+  }, [auth, mergeRegistrations, ready])
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const response = await fetch(`${apiBaseUrl}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      })
+      if (!response.ok) {
+        throw await toAuthError(response, "Authentication failed.")
+      }
+      const authResponse = (await response.json()) as AuthResponse
+      handleAuthenticated(authResponse)
+      const normalized = normalizeAuthResponse(authResponse)
+      return userFromAuth({ token: normalized.accessToken, user: normalized.user }) as User
+    },
+    [handleAuthenticated],
+  )
+
+  const signup = useCallback(
+    async (input: { name: string; email: string; password: string }) => {
+      const response = await fetch(`${apiBaseUrl}/api/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: input.email,
+          password: input.password,
+          displayName: input.name,
+        }),
+      })
+      if (!response.ok) {
+        throw await toAuthError(response, "Authentication failed.")
+      }
+      const authResponse = (await response.json()) as AuthResponse
+      handleAuthenticated(authResponse)
+      const normalized = normalizeAuthResponse(authResponse)
+      return userFromAuth({ token: normalized.accessToken, user: normalized.user }) as User
+    },
+    [handleAuthenticated],
+  )
+
+  const logout = useCallback(() => {
+    clearAuth()
+    setAuth({ token: "", user: null })
+    setState((current) => ({ ...current, registrations: [], users: [] }))
+    navigate("/")
+  }, [navigate])
+
+  const setLocalPassword = useCallback(
+    async (password: string) => {
+      const response = await fetch(`${apiBaseUrl}/api/auth/password`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${auth.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ password }),
+      })
+
+      if (!response.ok) {
+        throw await toAuthError(response, "Unable to save your password.")
+      }
+
+      handleAuthenticated((await response.json()) as AuthResponse)
+    },
+    [auth.token, handleAuthenticated],
+  )
+
+  const updateProfile = useCallback(
+    (input: { name: string; email: string }) => {
+      if (!auth.user) throw new ApiError(401, "You must be signed in.")
+      const nextAuth = {
+        ...auth,
+        user: {
+          ...auth.user,
+          displayName: input.name,
+          email: input.email,
+        },
+      }
+      persistAuth(nextAuth)
+      setAuth(nextAuth)
+      const nextUser = userFromAuth(nextAuth)
+      setState((current) => ({
+        ...current,
+        users: nextUser ? upsertUser(current.users, nextUser) : current.users,
+      }))
+    },
+    [auth],
+  )
+
+  const createEvent = useCallback(
+    async (input: EventInput) => {
+      const created = await upsertEvent(auth, { ...input, status: "DRAFT" })
+      setState((current) => ({ ...current, events: [created, ...current.events] }))
+      navigate(`/dashboard/manage?event=${created.id}`)
+      return created
+    },
+    [auth, navigate],
+  )
+
+  const updateEvent = useCallback(
+    async (id: string, input: EventInput) => {
+      const updated = await upsertEvent(auth, input, id)
+      setState((current) => ({
+        ...current,
+        events: current.events.map((event) => (event.id === updated.id ? updated : event)),
+      }))
+      return updated
+    },
+    [auth],
+  )
+
+  const publishEvent = useCallback(
+    async (id: string) => {
+      const event = state.events.find((entry) => entry.id === id) ?? (await fetchEvent(id, auth))
+      const updated = await publishEventRequest(auth, event)
+      setState((current) => ({
+        ...current,
+        events: current.events.map((entry) => (entry.id === updated.id ? updated : entry)),
+      }))
+    },
+    [auth, state.events],
+  )
+
+  const cancelEvent = useCallback(
+    async (id: string) => {
+      const event = state.events.find((entry) => entry.id === id) ?? (await fetchEvent(id, auth))
+      const updated = await cancelEventRequest(auth, event)
+      setState((current) => ({
+        ...current,
+        events: current.events.map((entry) => (entry.id === updated.id ? updated : entry)),
+      }))
+    },
+    [auth, state.events],
+  )
+
+  const registerForEvent = useCallback(
+    async (eventId: string) => {
+      const registration = await registerForEventRequest(auth, eventId)
+      mergeRegistrations([registration])
+      await refreshEvents()
+      return registration
+    },
+    [auth, mergeRegistrations, refreshEvents],
+  )
+
+  const cancelRegistration = useCallback(
+    async (registrationId: string) => {
+      await cancelRegistrationRequest(auth, registrationId)
+      setState((current) => ({
+        ...current,
+        registrations: current.registrations.map((registration) =>
+          registration.id === registrationId ? { ...registration, status: "CANCELLED" } : registration,
+        ),
+      }))
+      await refreshEvents()
+      if (auth.user?.role === "Student") {
+        const registrations = await fetchMyRegistrations(auth)
+        mergeRegistrations(registrations)
+      }
+    },
+    [auth, mergeRegistrations, refreshEvents],
+  )
+
+  const resetData = useCallback(async () => {
+    localStorage.removeItem(authStorageKey)
+    setAuth({ token: "", user: null })
+    setState(emptyState())
+    navigate("/")
+  }, [navigate])
+
+  const value: StoreContextValue = {
+    ready,
+    state,
+    auth,
+    currentUser,
+    route,
+    filters,
+    setFilters,
+    navigate,
+    handleAuthenticated,
+    setLocalPassword,
+    refreshEvents,
+    loadOrganizerCollections,
+    signup,
+    login,
+    logout,
+    updateProfile,
+    createEvent,
+    updateEvent,
+    publishEvent,
+    cancelEvent,
+    registerForEvent,
+    cancelRegistration,
+    resetData,
+  }
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
+}
+
+export function useStore() {
+  const context = useContext(StoreContext)
+  if (!context) {
+    throw new Error("useStore must be used within StoreProvider")
+  }
+  return context
+}
+
+export function confirmedCount(state: DBState, eventId: string): number {
+  const localCount = state.registrations.filter(
+    (registration) => registration.eventId === eventId && registration.status === "CONFIRMED",
+  ).length
+  const aggregateCount = state.events.find((event) => event.id === eventId)?.confirmedCount || 0
+  return Math.max(localCount, aggregateCount)
+}
+
+export function waitlistFor(state: DBState, eventId: string): Registration[] {
+  const rows = state.registrations
+    .filter((registration) => registration.eventId === eventId && registration.status === "WAITLISTED")
+    .sort((a, b) => {
+      const aPosition = a.waitlistPosition ?? Number.MAX_SAFE_INTEGER
+      const bPosition = b.waitlistPosition ?? Number.MAX_SAFE_INTEGER
+      return aPosition - bPosition || a.registeredAt.localeCompare(b.registeredAt)
+    })
+
+  return rows
+}
+
+export function confirmedFor(state: DBState, eventId: string): Registration[] {
+  return state.registrations
+    .filter((registration) => registration.eventId === eventId && registration.status === "CONFIRMED")
+    .sort((a, b) => a.registeredAt.localeCompare(b.registeredAt))
+}
+
+export function activeRegistration(
+  state: DBState,
+  eventId: string,
+  userId: string,
+): Registration | undefined {
+  return state.registrations.find(
+    (registration) =>
+      registration.eventId === eventId &&
+      registration.userId === userId &&
+      registration.status !== "CANCELLED",
+  )
+}
+
+export function waitlistPosition(state: DBState, registration: Registration): number | null {
+  if (registration.status !== "WAITLISTED") return null
+  if (registration.waitlistPosition) return registration.waitlistPosition
+  const list = waitlistFor(state, registration.eventId)
+  const index = list.findIndex((entry) => entry.id === registration.id)
+  return index === -1 ? null : index + 1
+}
+
+function resolvePostAuthRoute(role?: string | null) {
+  return role === "Student" ? "/dashboard/browse" : "/dashboard/manage"
+}
+
+function upsertUser(users: User[], user: User) {
+  return [...users.filter((entry) => entry.id !== user.id), user]
+}
+
+async function toAuthError(response: Response, fallback: string) {
+  const problem = await response.json().catch(() => null)
+  return new ApiError(response.status, typeof problem?.detail === "string" ? problem.detail : fallback)
+}
