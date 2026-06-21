@@ -28,6 +28,7 @@ import { isUrl } from "@/lib/url"
 import { CapacityMeter } from "@/components/student/student-catalog"
 import { EventFormDialog } from "@/components/organizer/event-form-dialog"
 import { EventRegistrationsDialog } from "@/components/organizer/event-registrations-dialog"
+import { OrganizerEventDetail } from "@/components/organizer/organizer-event-detail"
 import { StudentPreviewDialog } from "@/components/organizer/student-preview-dialog"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 
@@ -154,95 +155,133 @@ export function OrganizerEvents() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {myEvents.map((event) => {
-            const confirmed = confirmedCount(state, event.id)
-            const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
-            const isDraft = event.status === "DRAFT"
-            const isCancelled = event.status === "CANCELLED"
-            return (
-              <Card
-                key={event.id}
-                className={`flex flex-col ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
-                onClick={() => setSelectedEventId(event.id)}
-              >
-                <CardHeader>
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>
-                    <EventStatusBadge status={event.status} />
-                  </div>
-                  <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1.5 font-mono">
-                      <CalendarClock className="size-3.5" />
-                      {formatDateRange(event.startsAt, event.endsAt)}
-                    </span>
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,0.85fr)]">
+          <div className="grid gap-4 lg:grid-cols-2">
+            {myEvents.map((event) => {
+              const confirmed = confirmedCount(state, event.id)
+              const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
+              const isDraft = event.status === "DRAFT"
+              const isCancelled = event.status === "CANCELLED"
+              return (
+                <Card
+                  key={event.id}
+                  className={`flex cursor-pointer flex-col transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
+                  onClick={() => navigate(`/dashboard/manage?event=${event.id}`)}
+                >
+                  <CardHeader>
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>
+                      <EventStatusBadge status={event.status} />
+                    </div>
+                    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1.5 font-mono">
+                        <CalendarClock className="size-3.5" />
+                        {formatDateRange(event.startsAt, event.endsAt)}
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <MapPin className="size-3.5" />
+                        {isUrl(event.location) ? "Online event" : event.location || "Location TBD"}
+                      </span>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="flex flex-1 items-center gap-4 text-sm">
                     <span className="flex items-center gap-1.5">
-                      <MapPin className="size-3.5" />
-                      {isUrl(event.location) ? "Online event" : event.location || "Location TBD"}
+                      <Users className="size-4 text-muted-foreground" />
+                      <span className="font-mono">
+                        {confirmed}/{event.capacity}
+                      </span>
+                      <span className="text-muted-foreground">confirmed</span>
                     </span>
-                  </div>
-                </CardHeader>
+                    {waitCount > 0 && (
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {waitCount} waitlisted
+                      </span>
+                    )}
+                  </CardContent>
 
-                <CardContent className="flex flex-1 items-center gap-4 text-sm">
-                  <span className="flex items-center gap-1.5">
-                    <Users className="size-4 text-muted-foreground" />
-                    <span className="font-mono">
-                      {confirmed}/{event.capacity}
-                    </span>
-                    <span className="text-muted-foreground">confirmed</span>
-                  </span>
-                  {waitCount > 0 && (
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {waitCount} waitlisted
-                    </span>
-                  )}
-                </CardContent>
-
-                <CardFooter className="flex flex-wrap gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleViewRegistrations(event)}
-                    disabled={isDraft || actionId === event.id}
-                  >
-                    <Users data-icon="inline-start" />
-                    {actionId === event.id ? "Loading..." : "Registrations"}
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => setPreviewing(event)}>
-                    <Eye data-icon="inline-start" />
-                    Preview
-                  </Button>
-                  {isDraft && (
-                    <>
-                      <Button variant="outline" size="sm" onClick={() => navigate(`/events/new?event=${event.id}`)}>
-                        <Pencil data-icon="inline-start" />
-                        Edit
-                      </Button>
-                      <Button size="sm" onClick={() => void handlePublish(event)} disabled={actionId === event.id}>
-                        <Send data-icon="inline-start" />
-                        {actionId === event.id ? "Publishing..." : "Publish"}
-                      </Button>
-                    </>
-                  )}
-                  {!isDraft && !isCancelled && (
-                    <Button variant="outline" size="sm" onClick={() => setCancelling(event)}>
-                      <XCircle data-icon="inline-start" />
-                      Cancel event
+                  <CardFooter className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void handleViewRegistrations(event)
+                      }}
+                      disabled={isDraft || actionId === event.id}
+                    >
+                      <Users data-icon="inline-start" />
+                      {actionId === event.id ? "Loading..." : "Registrations"}
                     </Button>
-                  )}
-                </CardFooter>
-              </Card>
-            )
-          })}
-        </div>
-      )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setPreviewing(event)
+                      }}
+                    >
+                      <Eye data-icon="inline-start" />
+                      Preview
+                    </Button>
+                    {isDraft && (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            navigate(`/events/new?event=${event.id}`)
+                          }}
+                        >
+                          <Pencil data-icon="inline-start" />
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void handlePublish(event)
+                          }}
+                          disabled={actionId === event.id}
+                        >
+                          <Send data-icon="inline-start" />
+                          {actionId === event.id ? "Publishing..." : "Publish"}
+                        </Button>
+                      </>
+                    )}
+                    {!isDraft && !isCancelled && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setCancelling(event)
+                        }}
+                      >
+                        <XCircle data-icon="inline-start" />
+                        Cancel event
+                      </Button>
+                    )}
+                  </CardFooter>
+                </Card>
+              )
+            })}
+          </div>
 
-      {selectedEvent && (
-        <OrganizerDetail
-          event={selectedEvent}
-          confirmed={state.registrations.filter((registration) => registration.eventId === selectedEvent.id && registration.status === "CONFIRMED")}
-          waitlist={waitlistFor(state, selectedEvent.id)}
-        />
+          {selectedEvent && (
+            <div className="xl:sticky xl:top-24 xl:self-start">
+              <OrganizerEventDetail
+                event={selectedEvent}
+                confirmed={state.registrations.filter(
+                  (registration) => registration.eventId === selectedEvent.id && registration.status === "CONFIRMED",
+                )}
+                waitlist={waitlistFor(state, selectedEvent.id)}
+                onOpenDedicatedPage={() => navigate(`/dashboard/manage/event/${selectedEvent.id}`)}
+              />
+            </div>
+          )}
+        </div>
       )}
 
       {creating && <EventFormDialog open={creating} onOpenChange={(open) => {
@@ -293,132 +332,4 @@ export function OrganizerEvents() {
 function getRouteEventId(route: string) {
   const [, search = ""] = route.split("?")
   return new URLSearchParams(search).get("event") ?? ""
-}
-
-function OrganizerDetail({
-  event,
-  confirmed,
-  waitlist,
-}: {
-  event: SchoolEvent
-  confirmed: ReturnType<typeof waitlistFor>
-  waitlist: ReturnType<typeof waitlistFor>
-}) {
-  const confirmedCountValue = Math.max(confirmed.length, event.confirmedCount)
-  const waitCount = waitlist.length || event.waitlistCount
-  const isFull = confirmedCountValue >= event.capacity
-
-  return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
-              <EventStatusBadge status={event.status} />
-              <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">{event.category}</span>
-            </div>
-            <h3 className="text-lg font-semibold tracking-tight text-pretty">{event.title}</h3>
-            <p className="max-w-2xl text-sm text-muted-foreground text-pretty">{event.description}</p>
-          </div>
-          <div className="font-mono text-xs text-muted-foreground">
-            {confirmedCountValue}/{event.capacity} confirmed - {waitCount} waitlisted
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <Tabs defaultValue="edit">
-          <TabsList>
-            <TabsTrigger value="edit">Edit Mode</TabsTrigger>
-            <TabsTrigger value="student">Student Preview</TabsTrigger>
-          </TabsList>
-          <TabsContent value="edit" className="pt-4">
-            <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
-              <section className="flex flex-col gap-2">
-                <h3 className="text-sm font-semibold">Confirmed registrations</h3>
-                {confirmed.length === 0 ? (
-                  <Empty className="py-6">
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <Users />
-                      </EmptyMedia>
-                      <EmptyTitle>No confirmed registrations yet</EmptyTitle>
-                    </EmptyHeader>
-                  </Empty>
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="w-10">#</TableHead>
-                        <TableHead>Name</TableHead>
-                        <TableHead>Email</TableHead>
-                        <TableHead className="text-right">Registered</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {confirmed.map((registration, index) => (
-                        <TableRow key={registration.id}>
-                          <TableCell className="font-mono text-muted-foreground">{String(index + 1).padStart(2, "0")}.</TableCell>
-                          <TableCell className="font-medium">{registration.userName ?? "Unknown"}</TableCell>
-                          <TableCell className="font-mono text-xs text-muted-foreground">{registration.userEmail}</TableCell>
-                          <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                            {new Date(registration.registeredAt).toLocaleString()}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </section>
-
-              <section className="flex flex-col gap-2">
-                <h3 className="text-sm font-semibold">Waitlist FIFO queue</h3>
-                {waitlist.length === 0 ? (
-                  <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">No one is waitlisted.</p>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    {waitlist.map((registration, index) => {
-                      const position = registration.waitlistPosition ?? index + 1
-                      return (
-                        <div className="flex items-start gap-3 rounded-lg border bg-card p-3" key={registration.id}>
-                          <span className="font-mono text-sm text-muted-foreground">{String(position).padStart(2, "0")}.</span>
-                          <div className="min-w-0">
-                            <p className="font-medium">{registration.userName ?? "Unknown"}</p>
-                            <p className="truncate font-mono text-xs text-muted-foreground">{registration.userEmail}</p>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </section>
-            </div>
-          </TabsContent>
-          <TabsContent value="student" className="pt-4">
-            <div className="rounded-lg border bg-card p-4">
-              <h3 className="text-lg font-semibold leading-snug text-pretty">{event.title}</h3>
-              <p className="mt-1 text-sm text-muted-foreground text-pretty">
-                {event.description || "No description provided."}
-              </p>
-              <div className="mt-4 flex flex-col gap-2 text-sm">
-                <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-                  <CalendarClock className="size-3.5" />
-                  {formatDateRange(event.startsAt, event.endsAt)}
-                </span>
-                <span className="flex items-center gap-2 text-muted-foreground">
-                  <MapPin className="size-3.5" />
-                  {isUrl(event.location) ? "Online event" : event.location || "Location TBD"}
-                </span>
-              </div>
-              <div className="mt-4">
-                <CapacityMeter confirmed={confirmedCountValue} capacity={event.capacity} waitlist={waitCount} />
-              </div>
-              <Button className="mt-4 w-full" disabled>
-                {isFull ? "Join waitlist" : "Register"}
-              </Button>
-            </div>
-          </TabsContent>
-        </Tabs>
-      </CardContent>
-    </Card>
-  )
 }
