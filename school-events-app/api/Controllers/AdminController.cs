@@ -2,6 +2,7 @@ using api.Contracts.Admin;
 using api.Data;
 using api.Data.Enums;
 using api.Security;
+using api.Services.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,9 +16,11 @@ namespace api.Controllers;
 [Authorize(Roles = RoleNames.SuperAdmin)]
 public sealed class AdminController(
     SchoolEventsDbContext dbContext,
+    IUserRoleCache userRoleCache,
     TimeProvider timeProvider) : ControllerBase
 {
     private readonly SchoolEventsDbContext _dbContext = dbContext;
+    private readonly IUserRoleCache _userRoleCache = userRoleCache;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     [HttpGet]
@@ -79,6 +82,7 @@ public sealed class AdminController(
         user.UpdatedAtUtc = _timeProvider.GetUtcNow();
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await _userRoleCache.RemoveAsync(user.Id, cancellationToken);
 
         return NoContent();
     }
@@ -123,6 +127,7 @@ public sealed class AdminController(
         user.Role = request.Role;
         user.UpdatedAtUtc = _timeProvider.GetUtcNow();
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await _userRoleCache.RemoveAsync(user.Id, cancellationToken);
 
         return Ok(AdminUserResponse.FromEntity(user));
     }

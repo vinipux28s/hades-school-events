@@ -78,6 +78,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddSingleton<IUserRoleCache, UserRoleCache>();
 builder.Services.AddScoped<SuperAdminSeedInitializer>();
 builder.Services.AddHttpClient(AuthHttpClientNames.Google);
 builder.Services.AddHttpClient(AuthHttpClientNames.GitHub, client =>

@@ -6,6 +6,7 @@ using api.Data;
 using api.Data.Entities;
 using api.Data.Enums;
 using api.Security;
+using api.Services.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -17,9 +18,11 @@ namespace api.Controllers;
 [Route("api/events")]
 public sealed class EventsController(
     SchoolEventsDbContext dbContext,
+    IUserRoleCache userRoleCache,
     TimeProvider timeProvider) : ControllerBase
 {
     private readonly SchoolEventsDbContext _dbContext = dbContext;
+    private readonly IUserRoleCache _userRoleCache = userRoleCache;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     [HttpGet]
@@ -108,11 +111,18 @@ public sealed class EventsController(
         [FromBody] UpsertEventRequest request,
         CancellationToken cancellationToken)
     {
+        var userId = GetAuthenticatedUserId();
+        var currentRole = await _userRoleCache.GetRoleAsync(userId, cancellationToken);
+        if (!CanManageEvents(currentRole))
+        {
+            return Forbid();
+        }
+
         var now = _timeProvider.GetUtcNow();
         var schoolEvent = new SchoolEvent
         {
             Id = Guid.NewGuid(),
-            OrganizerId = GetAuthenticatedUserId(),
+            OrganizerId = userId,
             Title = request.Title.Trim(),
             Description = request.Description.Trim(),
             Category = request.Category.Trim(),
@@ -248,7 +258,8 @@ public sealed class EventsController(
             return NotFound();
         }
 
-        if (!CanManageEvent(schoolEvent))
+        var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole))
         {
             return Forbid();
         }
@@ -290,7 +301,8 @@ public sealed class EventsController(
             return NotFound();
         }
 
-        if (!CanManageEvent(schoolEvent))
+        var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole))
         {
             return Forbid();
         }
@@ -342,6 +354,12 @@ public sealed class EventsController(
             return NotFound();
         }
 
+        var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole))
+        {
+            return Forbid();
+        }
+
         schoolEvent.Title = request.Title.Trim();
         schoolEvent.Description = request.Description.Trim();
         schoolEvent.Category = request.Category.Trim();
@@ -371,6 +389,12 @@ public sealed class EventsController(
             return NotFound();
         }
 
+        var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole))
+        {
+            return Forbid();
+        }
+
         _dbContext.Events.Remove(schoolEvent);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -395,9 +419,15 @@ public sealed class EventsController(
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
-    private bool CanManageEvent(SchoolEvent schoolEvent)
+    private bool CanManageEvent(SchoolEvent schoolEvent, UserRole? currentRole)
     {
-        return User.IsInRole(RoleNames.SuperAdmin) || schoolEvent.OrganizerId == GetAuthenticatedUserId();
+        return currentRole == UserRole.SuperAdmin ||
+               (currentRole == UserRole.Organizer && schoolEvent.OrganizerId == GetAuthenticatedUserId());
+    }
+
+    private static bool CanManageEvents(UserRole? currentRole)
+    {
+        return currentRole is UserRole.Organizer or UserRole.SuperAdmin;
     }
 
     private static bool TryMapBookingConflict(DbUpdateException exception, out string detail)
