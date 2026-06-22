@@ -72,16 +72,6 @@ export function OrganizerEvents() {
   }, [loadOrganizerCollections, selectedEvent])
 
   useEffect(() => {
-    if (!selectedEvent || selectedEvent.status === "DRAFT") return
-
-    const intervalId = window.setInterval(() => {
-      void loadOrganizerCollections(selectedEvent.id).catch(() => undefined)
-    }, 5000)
-
-    return () => window.clearInterval(intervalId)
-  }, [loadOrganizerCollections, selectedEvent])
-
-  useEffect(() => {
     if (!route.startsWith("/events/new")) return
     if (routeEventId) {
       const eventToEdit = myEvents.find((event) => event.id === routeEventId)

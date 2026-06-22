@@ -20,16 +20,6 @@ export function OrganizerEventPage() {
     void loadOrganizerCollections(event.id).catch(() => undefined)
   }, [event, loadOrganizerCollections])
 
-  useEffect(() => {
-    if (!event || event.status === "DRAFT") return
-
-    const intervalId = window.setInterval(() => {
-      void loadOrganizerCollections(event.id).catch(() => undefined)
-    }, 5000)
-
-    return () => window.clearInterval(intervalId)
-  }, [event, loadOrganizerCollections])
-
   if (!currentUser) return null
 
   if (!event) {
