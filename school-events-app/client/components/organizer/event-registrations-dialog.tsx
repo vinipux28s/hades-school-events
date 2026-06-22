@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect } from "react"
 import { confirmedFor, useStore, waitlistFor } from "@/lib/store"
 import type { SchoolEvent } from "@/lib/types"
 import {
@@ -28,11 +29,22 @@ interface Props {
 }
 
 export function EventRegistrationsDialog({ open, onOpenChange, event }: Props) {
-  const { state } = useStore()
+  const { state, loadOrganizerCollections } = useStore()
   const confirmed = confirmedFor(state, event.id)
   const waitlist = waitlistFor(state, event.id)
 
   const userOf = (id: string) => state.users.find((u) => u.id === id)
+
+  useEffect(() => {
+    if (!open) return
+
+    void loadOrganizerCollections(event.id).catch(() => undefined)
+    const intervalId = window.setInterval(() => {
+      void loadOrganizerCollections(event.id).catch(() => undefined)
+    }, 5000)
+
+    return () => window.clearInterval(intervalId)
+  }, [event.id, loadOrganizerCollections, open])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

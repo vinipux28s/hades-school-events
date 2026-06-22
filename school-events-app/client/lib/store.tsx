@@ -149,23 +149,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setState((current) => {
       const byId = new Map(current.registrations.map((registration) => [registration.id, registration]))
       incoming.forEach((registration) => byId.set(registration.id, registration))
-      const usersById = new Map(current.users.map((user) => [user.id, user]))
-      incoming.forEach((registration) => {
-        if (registration.userId && (registration.userName || registration.userEmail)) {
-          usersById.set(registration.userId, {
-            id: registration.userId,
-            name: registration.userName || registration.userEmail || "Unknown",
-            email: registration.userEmail || "",
-            role: "student",
-          })
-        }
-      })
       return {
         ...current,
-        users: Array.from(usersById.values()),
+        users: mergeUsersFromRegistrations(current.users, incoming),
         registrations: Array.from(byId.values()),
       }
     })
+  }, [])
+
+  const replaceUserRegistrations = useCallback((userId: string, incoming: Registration[]) => {
+    setState((current) => ({
+      ...current,
+      users: mergeUsersFromRegistrations(current.users, incoming),
+      registrations: [
+        ...current.registrations.filter((registration) => registration.userId !== userId),
+        ...incoming,
+      ],
+    }))
+  }, [])
+
+  const replaceEventRegistrations = useCallback((eventId: string, incoming: Registration[]) => {
+    setState((current) => ({
+      ...current,
+      users: mergeUsersFromRegistrations(current.users, incoming),
+      registrations: [
+        ...current.registrations.filter((registration) => registration.eventId !== eventId),
+        ...incoming,
+      ],
+    }))
   }, [])
 
   const refreshEvents = useCallback(async () => {
@@ -185,10 +196,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           fetchOrganizerRegistrations(auth, eventId),
           fetchOrganizerWaitlist(auth, eventId),
         ])
-        mergeRegistrations([...confirmed, ...waitlist])
+        replaceEventRegistrations(eventId, [...confirmed, ...waitlist])
       })
     },
-    [auth, mergeRegistrations, withSessionHandling],
+    [auth, replaceEventRegistrations, withSessionHandling],
   )
 
   const handleAuthenticated = useCallback(
@@ -242,13 +253,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready || !auth.token) return
     fetchMyRegistrations(auth)
-      .then(mergeRegistrations)
+      .then((registrations) => replaceUserRegistrations(auth.user?.id ?? "", registrations))
       .catch((error) => {
         if (error instanceof ApiError && error.status === 401) {
           expireSession()
         }
       })
-  }, [auth, expireSession, mergeRegistrations, ready])
+  }, [auth, expireSession, ready, replaceUserRegistrations])
+
+  useEffect(() => {
+    if (!ready || !auth.token || !auth.user) return
+
+    const intervalId = window.setInterval(() => {
+      void refreshEvents().catch(() => undefined)
+      void fetchMyRegistrations(auth)
+        .then((registrations) => replaceUserRegistrations(auth.user?.id ?? "", registrations))
+        .catch((error) => {
+          if (error instanceof ApiError && error.status === 401) {
+            expireSession()
+          }
+        })
+    }, 5000)
+
+    return () => window.clearInterval(intervalId)
+  }, [auth, expireSession, ready, refreshEvents, replaceUserRegistrations])
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -436,11 +464,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         await refreshEvents()
         if (auth.token) {
           const registrations = await fetchMyRegistrations(auth)
-          mergeRegistrations(registrations)
+          replaceUserRegistrations(auth.user?.id ?? "", registrations)
         }
       })
     },
-    [auth, mergeRegistrations, refreshEvents, withSessionHandling],
+    [auth, refreshEvents, replaceUserRegistrations, withSessionHandling],
   )
 
   const resetData = useCallback(async () => {
@@ -541,6 +569,21 @@ function resolvePostAuthRoute(role?: string | null) {
 
 function upsertUser(users: User[], user: User) {
   return [...users.filter((entry) => entry.id !== user.id), user]
+}
+
+function mergeUsersFromRegistrations(users: User[], registrations: Registration[]) {
+  const usersById = new Map(users.map((user) => [user.id, user]))
+  registrations.forEach((registration) => {
+    if (registration.userId && (registration.userName || registration.userEmail)) {
+      usersById.set(registration.userId, {
+        id: registration.userId,
+        name: registration.userName || registration.userEmail || "Unknown",
+        email: registration.userEmail || "",
+        role: "student",
+      })
+    }
+  })
+  return Array.from(usersById.values())
 }
 
 async function toAuthError(response: Response, fallback: string) {
