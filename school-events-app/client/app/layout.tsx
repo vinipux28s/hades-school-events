@@ -9,6 +9,9 @@ const geistMono = Geist_Mono({
   variable: '--font-geist-mono',
   subsets: ['latin'],
 })
+const shouldEnableAnalytics =
+  process.env.VERCEL_ENV === 'production' ||
+  process.env.NEXT_PUBLIC_APP_ENV === 'production'
 
 export const metadata: Metadata = {
   title: 'Hades - School Events & Notification Center',
@@ -55,7 +58,7 @@ export default function RootLayout({
       <body className="font-sans antialiased">
         {children}
         <Toaster position="top-right" />
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        {shouldEnableAnalytics && <Analytics />}
       </body>
     </html>
   )
