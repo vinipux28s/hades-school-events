@@ -60,7 +60,7 @@ builder.Services.AddScoped<SuperAdminSeedInitializer>();
 builder.Services.AddHttpClient(AuthHttpClientNames.Google);
 builder.Services.AddHttpClient(AuthHttpClientNames.GitHub, client =>
 {
-    client.DefaultRequestHeaders.UserAgent.ParseAdd("school-events-app");
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("hades");
     client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 });
 builder.Services

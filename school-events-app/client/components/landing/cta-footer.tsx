@@ -37,13 +37,13 @@ export function CtaFooter() {
             <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <CalendarCheck className="size-4" />
             </span>
-            <span className="font-semibold">Campusly</span>
+            <span className="font-semibold">Hades</span>
           </div>
           <p className="text-sm text-muted-foreground">
             School Events &amp; Notification Center
           </p>
           <p className="text-sm text-muted-foreground">
-            © {new Date().getFullYear()} Campusly. All rights reserved.
+            Copyright {new Date().getFullYear()} Hades. All rights reserved.
           </p>
         </div>
       </footer>

@@ -11,7 +11,7 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'Campus Events — School Events & Notification Center',
+  title: 'Hades - School Events & Notification Center',
   description:
     'Browse and register for school events with FIFO waitlists, automatic promotion, and an async notification queue.',
   generator: 'v0.app',

@@ -28,7 +28,7 @@ export function AuthScreen() {
           <CalendarDays className="size-6" />
         </div>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-balance">Campus Events</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-balance">Hades</h1>
           <p className="text-sm text-muted-foreground text-pretty">
             School Events &amp; Notification Center
           </p>

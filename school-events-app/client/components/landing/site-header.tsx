@@ -22,7 +22,7 @@ export function SiteHeader() {
           <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <CalendarCheck className="size-5" />
           </span>
-          <span className="text-lg font-semibold tracking-tight">Campusly</span>
+          <span className="text-lg font-semibold tracking-tight">Hades</span>
         </a>
 
         <nav className="hidden items-center gap-8 md:flex">

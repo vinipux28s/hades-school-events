@@ -1,16 +1,16 @@
 import {
+  Bell,
   CalendarPlus,
   ListOrdered,
   Lock,
   RefreshCw,
   ShieldCheck,
-  Bell,
 } from "lucide-react"
 
 const features = [
   {
     icon: CalendarPlus,
-    title: "Draft → Publish flow",
+    title: "Draft -> Publish flow",
     description:
       "Organizers build events in draft, preview them as a student, then publish when ready. Students only ever see published events.",
   },
@@ -24,7 +24,7 @@ const features = [
     icon: RefreshCw,
     title: "Automatic promotion",
     description:
-      "Cancel a confirmed seat and the next student on the waitlist is promoted automatically — no manual juggling required.",
+      "Cancel a confirmed seat and the next student on the waitlist is promoted automatically - no manual juggling required.",
   },
   {
     icon: ShieldCheck,
@@ -36,7 +36,7 @@ const features = [
     icon: Bell,
     title: "Async notifications",
     description:
-      "Confirmed, waitlisted, or promoted — a background worker sends real emails and logs every delivery attempt.",
+      "Confirmed, waitlisted, or promoted - a background worker sends real emails and logs every delivery attempt.",
   },
   {
     icon: Lock,
@@ -58,7 +58,7 @@ export function Features() {
             From sign-up sheet to seamless registration
           </h2>
           <p className="mt-4 text-pretty text-lg text-muted-foreground">
-            Campusly handles capacity, waitlists, and notifications so you can
+            Hades handles capacity, waitlists, and notifications so you can
             focus on the event itself.
           </p>
         </div>

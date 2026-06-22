@@ -71,7 +71,7 @@ export function AppShell() {
               <CalendarDays className="size-4" />
             </div>
             <div className="leading-tight">
-              <p className="text-sm font-semibold tracking-tight">Campus Events</p>
+              <p className="text-sm font-semibold tracking-tight">Hades</p>
               <p className="text-xs text-muted-foreground">Notification Center</p>
             </div>
           </div>

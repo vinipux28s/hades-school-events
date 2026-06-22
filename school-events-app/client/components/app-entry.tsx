@@ -13,7 +13,7 @@ function Gate() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-3 text-muted-foreground">
         <Loader2 className="size-6 animate-spin" />
-        <p className="text-sm">Loading campus events...</p>
+        <p className="text-sm">Loading Hades...</p>
       </main>
     )
   }
