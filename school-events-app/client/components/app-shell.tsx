@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { StudentCatalog } from "@/components/student/student-catalog"
+import { StudentEventPage } from "@/components/student/student-event-page"
 import { MyRegistrations } from "@/components/student/my-registrations"
 import { OrganizerEvents } from "@/components/organizer/organizer-events"
 import { OrganizerEventPage } from "@/components/organizer/organizer-event-page"
@@ -142,7 +143,7 @@ export function AppShell() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
-        {view === "events" && <StudentCatalog />}
+        {view === "events" && (route.startsWith("/dashboard/browse/event/") ? <StudentEventPage /> : <StudentCatalog />)}
         {view === "registrations" && <MyRegistrations />}
         {view === "manage" &&
           (route.startsWith("/dashboard/manage/event/") ? <OrganizerEventPage /> : <OrganizerEvents />)}
