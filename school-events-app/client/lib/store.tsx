@@ -152,6 +152,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const loadAdminUsers = useCallback(async () => {
     const users = await fetchAdminUsers(auth)
+    if (!users) {
+      return
+    }
     setState((current) => ({
       ...current,
       users,
@@ -305,14 +308,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const setUserRole = useCallback(
     async (userId: string, role: User["role"]) => {
-      const updatedUser = await updateAdminUserRole(auth, userId, role)
+      const existingUser = state.users.find((entry) => entry.id === userId)
+      if (!existingUser) {
+        throw new ApiError(404, "User not found in the current admin view.")
+      }
+
+      const updatedUser = await updateAdminUserRole(auth, existingUser, role)
       setState((current) => ({
         ...current,
         users: upsertUser(current.users, updatedUser),
       }))
       return updatedUser
     },
-    [auth],
+    [auth, state.users],
   )
 
   const createEvent = useCallback(

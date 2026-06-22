@@ -163,6 +163,10 @@ export async function fetchAdminUsers(auth: AuthState) {
     headers: buildHeaders(auth),
   })
 
+  if (response.status === 404) {
+    return null
+  }
+
   if (!response.ok) {
     throw await toApiError(response, "Unable to load users.")
   }
@@ -170,8 +174,27 @@ export async function fetchAdminUsers(auth: AuthState) {
   return ((await response.json()) as AdminUserApiResponse[]).map(normalizeAdminUser)
 }
 
-export async function updateAdminUserRole(auth: AuthState, userId: string, role: User["role"]) {
-  const response = await fetch(`${apiBaseUrl}/api/admin/users/${userId}/role`, {
+export async function updateAdminUserRole(auth: AuthState, user: User, role: User["role"]) {
+  if (role === "organizer") {
+    const promoteResponse = await fetch(`${apiBaseUrl}/api/admin/users/promote`, {
+      method: "POST",
+      headers: {
+        ...buildHeaders(auth),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ email: user.email }),
+    })
+
+    if (promoteResponse.ok) {
+      return { ...user, role: "organizer" as const }
+    }
+
+    if (promoteResponse.status !== 404) {
+      throw await toApiError(promoteResponse, "Unable to update user role.")
+    }
+  }
+
+  const response = await fetch(`${apiBaseUrl}/api/admin/users/${user.id}/role`, {
     method: "PUT",
     headers: {
       ...buildHeaders(auth),

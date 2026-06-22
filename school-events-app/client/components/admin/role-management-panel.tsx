@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Shield, UserCog } from "lucide-react"
 import { ApiError, useStore } from "@/lib/store"
@@ -15,20 +15,8 @@ import type { Role } from "@/lib/types"
 const roleOptions: Role[] = ["student", "organizer"]
 
 export function RoleManagementPanel() {
-  const { currentUser, state, loadAdminUsers, setUserRole } = useStore()
-  const [loading, setLoading] = useState(false)
+  const { currentUser, state, setUserRole } = useStore()
   const [savingId, setSavingId] = useState("")
-
-  useEffect(() => {
-    if (currentUser?.role !== "superadmin") return
-    setLoading(true)
-    void loadAdminUsers()
-      .catch((err) => {
-        if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
-        else toast.error("Could not load users.")
-      })
-      .finally(() => setLoading(false))
-  }, [currentUser?.role, loadAdminUsers])
 
   const users = useMemo(
     () =>
@@ -68,9 +56,7 @@ export function RoleManagementPanel() {
         </div>
       </CardHeader>
       <CardContent>
-        {loading ? (
-          <p className="text-sm text-muted-foreground">Loading users...</p>
-        ) : users.length === 0 ? (
+        {users.length === 0 ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -81,7 +67,11 @@ export function RoleManagementPanel() {
             </EmptyHeader>
           </Empty>
         ) : (
-          <Table>
+          <>
+            <p className="mb-4 text-xs text-muted-foreground">
+              Visible accounts come from the current app state. Promoting to organizer works against both the legacy and current admin APIs.
+            </p>
+            <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>User</TableHead>
@@ -142,7 +132,8 @@ export function RoleManagementPanel() {
                 )
               })}
             </TableBody>
-          </Table>
+            </Table>
+          </>
         )}
       </CardContent>
     </Card>
