@@ -45,6 +45,7 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEXT_PUBLIC_API_BASE_URL: https://api.hades.oleksandr-vinichenko.xyz
         with:
           projectPath: './school-events-app/client'
           tagName: ${{ steps.build_tag.outputs.tag }}
@@ -91,9 +92,11 @@ jobs:
           npm install
 
       - name: Compile Unsigned Android APK Bundle
+        env:
+          NEXT_PUBLIC_API_BASE_URL: https://api.hades.oleksandr-vinichenko.xyz
         run: |
           cd school-events-app/client
-          npm run tauri android build -- --debug
+          npm run tauri android build -- --apk --split-per-abi
 
       - name: Upload Android Bundle to the Created Release
         uses: softprops/action-gh-release@v2

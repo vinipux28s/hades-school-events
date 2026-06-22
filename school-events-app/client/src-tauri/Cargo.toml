@@ -26,3 +26,10 @@ serde_json = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = { version = "2.0.0", features = ["deep-link"] }
+
+[profile.release]
+opt-level = "z"       # Tells the compiler to prioritize small binary size over raw speed
+lto = true            # Enables Link-Time Optimization across your dependencies
+codegen-units = 1     # Lowers parallel generation steps to achieve deep file optimization
+panic = "abort"       # Removes heavy panic unwinding string information
+strip = true          # Forcefully drops all remaining binary debugging symbols completely
