@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { CalendarClock, CalendarOff, MapPin, Search, Users } from "lucide-react"
 import {
@@ -18,11 +18,14 @@ import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { EventStatusBadge, RegistrationStatusBadge } from "@/components/status-badge"
 import { formatDateRange } from "@/lib/format"
+import { StudentEventDetail } from "@/components/student/student-event-detail"
 import { isUrl } from "@/lib/url"
 
 export function StudentCatalog() {
-  const { state, currentUser, registerForEvent, cancelRegistration, filters, setFilters, refreshEvents, navigate } = useStore()
+  const { state, currentUser, registerForEvent, cancelRegistration, filters, setFilters, refreshEvents, navigate, route } = useStore()
   const [actionId, setActionId] = useState("")
+  const [selectedEventId, setSelectedEventId] = useState("")
+  const routeEventId = useMemo(() => getRouteEventId(route), [route])
 
   const events = useMemo(() => {
     const published = state.events.filter((e) => e.status === "PUBLISHED")
@@ -37,6 +40,21 @@ export function StudentCatalog() {
       : published
     return filtered.sort((a, b) => a.startsAt.localeCompare(b.startsAt))
   }, [state.events, filters.name])
+  const selectedEvent = events.find((event) => event.id === selectedEventId) ?? events[0] ?? null
+  const selectedRegistration =
+    selectedEvent && currentUser ? activeRegistration(state, selectedEvent.id, currentUser.id) : undefined
+  const selectedWaitlistPosition = selectedRegistration ? waitlistPosition(state, selectedRegistration) : null
+
+  useEffect(() => {
+    if (routeEventId) {
+      setSelectedEventId(routeEventId)
+    }
+  }, [routeEventId])
+
+  useEffect(() => {
+    if (!selectedEvent) return
+    setSelectedEventId(selectedEvent.id)
+  }, [selectedEvent])
 
   const onRegister = async (event: SchoolEvent) => {
     if (!currentUser) {
@@ -122,85 +140,126 @@ export function StudentCatalog() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {events.map((event) => {
-            const confirmed = confirmedCount(state, event.id)
-            const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
-            const isFull = confirmed >= event.capacity
-            const myReg = currentUser ? activeRegistration(state, event.id, currentUser.id) : undefined
-            const pos = myReg ? waitlistPosition(state, myReg) : null
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,0.85fr)]">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-2">
+            {events.map((event) => {
+              const confirmed = confirmedCount(state, event.id)
+              const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
+              const isFull = confirmed >= event.capacity
+              const myReg = currentUser ? activeRegistration(state, event.id, currentUser.id) : undefined
+              const pos = myReg ? waitlistPosition(state, myReg) : null
 
-            return (
-              <Card key={event.id} className="flex flex-col">
-                <CardHeader>
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>
-                    {isFull && !myReg ? (
-                      <EventStatusBadge status="PUBLISHED" />
-                    ) : (
-                      <EventStatusBadge status={event.status} />
-                    )}
-                  </div>
-                  <p className="line-clamp-2 text-sm text-muted-foreground text-pretty">
-                    {event.description || "No description provided."}
-                  </p>
-                </CardHeader>
-
-                <CardContent className="flex flex-1 flex-col gap-3">
-                  <div className="flex flex-col gap-2 text-sm">
-                    <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-                      <CalendarClock className="size-3.5 shrink-0" />
-                      {formatDateRange(event.startsAt, event.endsAt)}
-                    </span>
-                    <span className="flex items-center gap-2 text-muted-foreground">
-                      <MapPin className="size-3.5 shrink-0" />
-                      {isUrl(event.location) ? (
-                        <span className="truncate">Online event</span>
+              return (
+                <Card
+                  key={event.id}
+                  className={`flex cursor-pointer flex-col transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
+                  onClick={() => navigate(`/dashboard/browse?event=${event.id}`)}
+                >
+                  <CardHeader>
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>
+                      {isFull && !myReg ? (
+                        <EventStatusBadge status="PUBLISHED" />
                       ) : (
-                        <span className="truncate">{event.location || "Location TBD"}</span>
+                        <EventStatusBadge status={event.status} />
                       )}
-                    </span>
-                  </div>
+                    </div>
+                    <p className="line-clamp-2 text-sm text-muted-foreground text-pretty">
+                      {event.description || "No description provided."}
+                    </p>
+                  </CardHeader>
 
-                  <CapacityMeter confirmed={confirmed} capacity={event.capacity} waitlist={waitCount} />
-                </CardContent>
-
-                <CardFooter className="flex items-center justify-between gap-2">
-                  {myReg ? (
-                    <>
-                      <span className="flex items-center gap-2 text-sm">
-                        <RegistrationStatusBadge status={myReg.status} />
-                        {pos && (
-                          <span className="font-mono text-xs text-muted-foreground">#{pos} in line</span>
+                  <CardContent className="flex flex-1 flex-col gap-3">
+                    <div className="flex flex-col gap-2 text-sm">
+                      <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+                        <CalendarClock className="size-3.5 shrink-0" />
+                        {formatDateRange(event.startsAt, event.endsAt)}
+                      </span>
+                      <span className="flex items-center gap-2 text-muted-foreground">
+                        <MapPin className="size-3.5 shrink-0" />
+                        {isUrl(event.location) ? (
+                          <span className="truncate">Online event</span>
+                        ) : (
+                          <span className="truncate">{event.location || "Location TBD"}</span>
                         )}
                       </span>
+                    </div>
+
+                    <CapacityMeter confirmed={confirmed} capacity={event.capacity} waitlist={waitCount} />
+                  </CardContent>
+
+                  <CardFooter className="flex items-center justify-between gap-2">
+                    {myReg ? (
+                      <>
+                        <span className="flex items-center gap-2 text-sm">
+                          <RegistrationStatusBadge status={myReg.status} />
+                          {pos && (
+                            <span className="font-mono text-xs text-muted-foreground">#{pos} in line</span>
+                          )}
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={(clickEvent) => {
+                            clickEvent.stopPropagation()
+                            void onCancel(myReg.id, event.title)
+                          }}
+                          disabled={actionId === myReg.id}
+                        >
+                          {actionId === myReg.id ? "Cancelling..." : "Cancel"}
+                        </Button>
+                      </>
+                    ) : (
                       <Button
-                        variant="outline"
                         size="sm"
-                        onClick={() => void onCancel(myReg.id, event.title)}
-                        disabled={actionId === myReg.id}
+                        className="w-full"
+                        onClick={(clickEvent) => {
+                          clickEvent.stopPropagation()
+                          void onRegister(event)
+                        }}
+                        disabled={actionId === event.id}
                       >
-                        {actionId === myReg.id ? "Cancelling..." : "Cancel"}
+                        {actionId === event.id ? "Working..." : isFull ? "Join waitlist" : "Register"}
                       </Button>
-                    </>
-                  ) : (
-                    <Button
-                      size="sm"
-                      className="w-full"
-                      onClick={() => void onRegister(event)}
-                      disabled={actionId === event.id}
-                    >
-                      {actionId === event.id ? "Working..." : isFull ? "Join waitlist" : "Register"}
-                    </Button>
-                  )}
-                </CardFooter>
-              </Card>
-            )
-          })}
+                    )}
+                  </CardFooter>
+                </Card>
+              )
+            })}
+          </div>
+
+          {selectedEvent && (
+            <div className="xl:sticky xl:top-24 xl:self-start">
+              <StudentEventDetail
+                event={selectedEvent}
+                confirmed={confirmedCount(state, selectedEvent.id)}
+                waitlist={waitlistFor(state, selectedEvent.id).length || selectedEvent.waitlistCount}
+                registration={selectedRegistration}
+                waitlistPosition={selectedWaitlistPosition}
+                busy={actionId === selectedEvent.id || actionId === selectedRegistration?.id}
+                onRegister={() => void onRegister(selectedEvent)}
+                onCancel={() => {
+                  if (!selectedRegistration) return
+                  void onCancel(selectedRegistration.id, selectedEvent.title)
+                }}
+                onOpenDedicatedPage={() => navigate(`/dashboard/browse/event/${selectedEvent.id}`)}
+              />
+            </div>
+          )}
         </div>
       )}
     </div>
   )
+}
+
+function getRouteEventId(route: string) {
+  const pathMatch = route.match(/^\/dashboard\/browse\/event\/([^?]+)/)
+  if (pathMatch) {
+    return decodeURIComponent(pathMatch[1] ?? "")
+  }
+
+  const [, search = ""] = route.split("?")
+  return new URLSearchParams(search).get("event") ?? ""
 }
 
 export function CapacityMeter({

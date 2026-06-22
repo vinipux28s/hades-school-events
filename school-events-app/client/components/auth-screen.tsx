@@ -2,10 +2,12 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
-import { CalendarDays, GitBranch, Mail } from "lucide-react"
+import { CalendarDays } from "lucide-react"
 import { ApiError, useStore } from "@/lib/store"
 import { buildOAuthLoginUrl } from "@/lib/runtime"
 import { Button } from "@/components/ui/button"
+import { GitHubIcon } from "@/components/icons/github-icon"
+import { GoogleIcon } from "@/components/icons/google-icon"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -75,14 +77,14 @@ export function AuthScreen() {
 
           <div className="flex flex-col gap-2">
             <Button type="button" variant="outline" className="justify-start" onClick={() => window.location.assign(buildOAuthLoginUrl("google"))}>
-              <Mail data-icon="inline-start" />
+              <GoogleIcon className="size-4" />
               <span className="flex flex-col items-start">
                 <span className="text-sm">Continue with Google</span>
                 <span className="text-xs font-mono text-muted-foreground">Real OAuth challenge</span>
               </span>
             </Button>
             <Button type="button" variant="outline" className="justify-start" onClick={() => window.location.assign(buildOAuthLoginUrl("github"))}>
-              <GitBranch data-icon="inline-start" />
+              <GitHubIcon className="size-4" />
               <span className="flex flex-col items-start">
                 <span className="text-sm">Continue with GitHub</span>
                 <span className="text-xs font-mono text-muted-foreground">Real OAuth challenge</span>
