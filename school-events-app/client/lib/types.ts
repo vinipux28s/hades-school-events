@@ -18,6 +18,8 @@ export type AuthResponse = {
 
 export type AuthState = {
   token: string
+  refreshToken: string
+  expiresAtUtc: string
   user: AuthUser | null
 }
 

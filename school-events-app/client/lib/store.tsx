@@ -29,7 +29,9 @@ import {
   authStorageKey,
   canManageEvents,
   clearAuth,
+  decodeJwtExpiresAt,
   decodeJwtUser,
+  emptyAuthState,
   normalizeAuthResponse,
   persistAuth,
   readStoredAuth,
@@ -91,7 +93,7 @@ const StoreContext = createContext<StoreContextValue | null>(null)
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false)
-  const [auth, setAuth] = useState<AuthState>({ token: "", user: null })
+  const [auth, setAuth] = useState<AuthState>(emptyAuthState)
   const [route, setRoute] = useState("/")
   const [filters, setFilters] = useState<EventFilters>(emptyFilters)
   const [state, setState] = useState<DBState>(emptyState)
@@ -117,7 +119,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const expireSession = useCallback(() => {
     clearAuth()
-    setAuth({ token: "", user: null })
+    setAuth(emptyAuthState)
     setState((current) => ({ ...current, registrations: [], users: [] }))
     navigate("/login?reason=session-expired")
   }, [navigate])
@@ -191,10 +193,43 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [auth, replaceEventRegistrations, withSessionHandling],
   )
 
+  const refreshSession = useCallback(async () => {
+    if (!auth.refreshToken) {
+      expireSession()
+      return null
+    }
+
+    const response = await fetch(`${apiBaseUrl}/api/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken: auth.refreshToken }),
+    })
+
+    if (!response.ok) {
+      expireSession()
+      return null
+    }
+
+    const normalizedResponse = normalizeAuthResponse((await response.json()) as AuthResponse)
+    const nextAuth = {
+      token: normalizedResponse.accessToken,
+      refreshToken: normalizedResponse.refreshToken,
+      expiresAtUtc: normalizedResponse.expiresAtUtc,
+      user: normalizedResponse.user,
+    }
+    applyAuthenticatedState(nextAuth)
+    return nextAuth
+  }, [applyAuthenticatedState, auth.refreshToken, expireSession])
+
   const handleAuthenticated = useCallback(
     (response: AuthResponse) => {
       const normalizedResponse = normalizeAuthResponse(response)
-      const nextAuth = { token: normalizedResponse.accessToken, user: normalizedResponse.user }
+      const nextAuth = {
+        token: normalizedResponse.accessToken,
+        refreshToken: normalizedResponse.refreshToken,
+        expiresAtUtc: normalizedResponse.expiresAtUtc,
+        user: normalizedResponse.user,
+      }
       applyAuthenticatedState(nextAuth)
       navigate(resolvePostAuthRoute(nextAuth.user?.role))
     },
@@ -220,13 +255,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return
     if (!route.startsWith("/callback")) return
-    const token = new URLSearchParams(window.location.search).get("token")
-    if (!token) return
-    const nextAuth = { token, user: decodeJwtUser(token) }
+    const params = new URLSearchParams(window.location.search)
+    const token = params.get("token")
+    const refreshToken = params.get("refreshToken")
+    if (!token || !refreshToken) return
+    const nextAuth = {
+      token,
+      refreshToken,
+      expiresAtUtc: decodeJwtExpiresAt(token),
+      user: decodeJwtUser(token),
+    }
     persistAuth(nextAuth)
     setAuth(nextAuth)
     navigate(resolvePostAuthRoute(nextAuth.user?.role))
   }, [navigate, ready, route])
+
+  useEffect(() => {
+    if (!ready || !auth.token || !auth.refreshToken || !auth.expiresAtUtc) return
+
+    const expiresAt = new Date(auth.expiresAtUtc).getTime()
+    if (!Number.isFinite(expiresAt)) return
+
+    const refreshInMs = Math.max(expiresAt - Date.now() - 60_000, 0)
+    const timeout = window.setTimeout(() => {
+      void refreshSession()
+    }, refreshInMs)
+
+    return () => window.clearTimeout(timeout)
+  }, [auth.expiresAtUtc, auth.refreshToken, auth.token, ready, refreshSession])
 
   useEffect(() => {
     if (!ready) return
@@ -263,7 +319,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const authResponse = (await response.json()) as AuthResponse
       handleAuthenticated(authResponse)
       const normalized = normalizeAuthResponse(authResponse)
-      return userFromAuth({ token: normalized.accessToken, user: normalized.user }) as User
+      return userFromAuth({
+        token: normalized.accessToken,
+        refreshToken: normalized.refreshToken,
+        expiresAtUtc: normalized.expiresAtUtc,
+        user: normalized.user,
+      }) as User
     },
     [handleAuthenticated],
   )
@@ -285,14 +346,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const authResponse = (await response.json()) as AuthResponse
       handleAuthenticated(authResponse)
       const normalized = normalizeAuthResponse(authResponse)
-      return userFromAuth({ token: normalized.accessToken, user: normalized.user }) as User
+      return userFromAuth({
+        token: normalized.accessToken,
+        refreshToken: normalized.refreshToken,
+        expiresAtUtc: normalized.expiresAtUtc,
+        user: normalized.user,
+      }) as User
     },
     [handleAuthenticated],
   )
 
   const logout = useCallback(() => {
     clearAuth()
-    setAuth({ token: "", user: null })
+    setAuth(emptyAuthState)
     setState((current) => ({ ...current, registrations: [], users: [] }))
     navigate("/")
   }, [navigate])
@@ -328,6 +394,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const normalizedResponse = normalizeAuthResponse(authResponse)
         const nextAuth = {
           token: normalizedResponse.accessToken,
+          refreshToken: normalizedResponse.refreshToken,
+          expiresAtUtc: normalizedResponse.expiresAtUtc,
           user: normalizedResponse.user,
         }
 
@@ -445,7 +513,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const resetData = useCallback(async () => {
     localStorage.removeItem(authStorageKey)
-    setAuth({ token: "", user: null })
+    setAuth(emptyAuthState)
     setState(emptyState())
     navigate("/")
   }, [navigate])

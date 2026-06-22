@@ -1,15 +1,16 @@
 import type { AuthResponse, AuthState, AuthUser, IdentityProvider } from "@/lib/types"
 
 export const authStorageKey = "hades.auth"
+export const emptyAuthState: AuthState = { token: "", refreshToken: "", expiresAtUtc: "", user: null }
 
 export function readStoredAuth(): AuthState {
   if (typeof window === "undefined") {
-    return { token: "", user: null }
+    return emptyAuthState
   }
 
   const stored = window.localStorage.getItem(authStorageKey)
   if (!stored) {
-    return { token: "", user: null }
+    return emptyAuthState
   }
 
   try {
@@ -18,20 +19,29 @@ export function readStoredAuth(): AuthState {
       (typeof parsed.token === "string" && parsed.token) ||
       (typeof parsed.accessToken === "string" && parsed.accessToken) ||
       ""
+    const refreshToken = typeof parsed.refreshToken === "string" ? parsed.refreshToken : ""
+    const expiresAtUtc =
+      (typeof parsed.expiresAtUtc === "string" && parsed.expiresAtUtc) || decodeJwtExpiresAt(token) || ""
     const decodedUser = token ? decodeJwtUser(token) : null
     const normalizedAuth = {
       token,
+      refreshToken,
+      expiresAtUtc,
       user: decodedUser ?? (parsed.user ? normalizeAuthUser(parsed.user) : null),
     }
 
-    if (parsed.token !== normalizedAuth.token) {
+    if (
+      parsed.token !== normalizedAuth.token ||
+      parsed.refreshToken !== normalizedAuth.refreshToken ||
+      parsed.expiresAtUtc !== normalizedAuth.expiresAtUtc
+    ) {
       persistAuth(normalizedAuth)
     }
 
     return normalizedAuth
   } catch {
     window.localStorage.removeItem(authStorageKey)
-    return { token: "", user: null }
+    return emptyAuthState
   }
 }
 
@@ -74,6 +84,25 @@ export function decodeJwtUser(token: string): AuthUser | null {
     })
   } catch {
     return null
+  }
+}
+
+export function decodeJwtExpiresAt(token: string): string {
+  const [, payload] = token.split(".")
+  if (!payload) {
+    return ""
+  }
+
+  try {
+    const normalizedPayload = payload.replace(/-/g, "+").replace(/_/g, "/")
+    const paddedPayload = normalizedPayload.padEnd(
+      normalizedPayload.length + ((4 - (normalizedPayload.length % 4)) % 4),
+      "=",
+    )
+    const json = JSON.parse(window.atob(paddedPayload)) as Record<string, unknown>
+    return typeof json.exp === "number" ? new Date(json.exp * 1000).toISOString() : ""
+  } catch {
+    return ""
   }
 }
 
