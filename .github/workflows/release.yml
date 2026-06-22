@@ -145,17 +145,17 @@ jobs:
           # 1. Generate an ad-hoc throwaway signing keystore identity
           keytool -genkey -v -keystore test.keystore -alias hadeskey -keyalg RSA -keysize 2048 -validity 10000 -storepass androidpass -keypass androidpass -dname "CN=Hades, O=HadesDev, C=US"
           
-          # 2. Iterate through the split files, sign them, and rename them clearly
-          for apk in school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/**/*.apk; do
-            if [ -f "$apk" ]; then
-              echo "Signing binary target: $apk"
-              jarsigner -verbose -keystore test.keystore -storepass androidpass -keypass androidpass "$apk" hadeskey
-              
-              # Swap the extension tag name from -unsigned.apk over to -signed.apk
-              new_name="${apk/-unsigned.apk/-signed.apk}"
-              mv "$apk" "$new_name"
-              echo "Successfully generated signed package: $new_name"
-            fi
+          # 2. Use 'find' to robustly locate all APK files across any nested directories
+          find school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/ -name "*.apk" | while read -r apk; do
+            echo "Signing binary target: $apk"
+            
+            # Sign the current file
+            jarsigner -verbose -keystore test.keystore -storepass androidpass -keypass androidpass "$apk" hadeskey
+            
+            # Rename the file from -unsigned.apk to -signed.apk
+            new_name="${apk/-unsigned.apk/-signed.apk}"
+            mv "$apk" "$new_name"
+            echo "Successfully generated signed package: $new_name"
           done
 
       - name: Upload Android Binaries to Existing Release
