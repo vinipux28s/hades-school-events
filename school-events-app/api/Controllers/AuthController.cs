@@ -39,6 +39,16 @@ public sealed class AuthController(
         return await ExecuteAsync(() => _authService.LoginLocalAsync(request, cancellationToken));
     }
 
+    [HttpPost("refresh")]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<AuthResponse>> Refresh(
+        [FromBody] RefreshTokenRequest request,
+        CancellationToken cancellationToken)
+    {
+        return await ExecuteAsync(() => _authService.RefreshAsync(request, cancellationToken));
+    }
+
     [Authorize]
     [HttpPost("password")]
     [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
@@ -120,9 +130,9 @@ public sealed class AuthController(
     }
 
     [HttpGet("success")]
-    public ContentResult Success([FromQuery] string token)
+    public ContentResult Success([FromQuery] string token, [FromQuery] string refreshToken)
     {
-        if (string.IsNullOrWhiteSpace(token))
+        if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(refreshToken))
         {
             throw new AuthException("Missing authentication token.", HttpStatusCode.BadRequest);
         }
@@ -192,9 +202,10 @@ public sealed class AuthController(
   <script>
     const params = new URLSearchParams(window.location.search);
     const token = params.get('token');
+    const refreshToken = params.get('refreshToken');
 
-    if (token) {
-      const deepLink = 'hades-app://auth?token=' + encodeURIComponent(token);
+    if (token && refreshToken) {
+      const deepLink = 'hades-app://auth?token=' + encodeURIComponent(token) + '&refreshToken=' + encodeURIComponent(refreshToken);
       const button = document.getElementById('return-to-app');
       if (button) {
         button.href = deepLink;
@@ -237,21 +248,30 @@ public sealed class AuthController(
         {
             ClientPlatform.Web => QueryHelpers.AddQueryString(
                 _externalAuthOptions.WebCallbackUrl,
-                "token",
-                result.Auth.AccessToken),
-            ClientPlatform.Desktop => BuildNativeSuccessUrl(result.Auth.AccessToken),
-            ClientPlatform.Android => BuildNativeSuccessUrl(result.Auth.AccessToken),
-            ClientPlatform.Ios => BuildNativeSuccessUrl(result.Auth.AccessToken),
+                new Dictionary<string, string?>
+                {
+                    ["token"] = result.Auth.AccessToken,
+                    ["refreshToken"] = result.Auth.RefreshToken
+                }),
+            ClientPlatform.Desktop => BuildNativeSuccessUrl(result.Auth.AccessToken, result.Auth.RefreshToken),
+            ClientPlatform.Android => BuildNativeSuccessUrl(result.Auth.AccessToken, result.Auth.RefreshToken),
+            ClientPlatform.Ios => BuildNativeSuccessUrl(result.Auth.AccessToken, result.Auth.RefreshToken),
             _ => throw new AuthException("Unsupported client platform.", HttpStatusCode.BadRequest)
         };
     }
 
-    private string BuildNativeSuccessUrl(string token)
+    private string BuildNativeSuccessUrl(string token, string refreshToken)
     {
         var successUrl = Url.ActionLink(nameof(Success), values: null, protocol: Request.Scheme)
             ?? throw new AuthException("Unable to generate native success URL.", HttpStatusCode.InternalServerError);
 
-        return QueryHelpers.AddQueryString(successUrl, "token", token);
+        return QueryHelpers.AddQueryString(
+            successUrl,
+            new Dictionary<string, string?>
+            {
+                ["token"] = token,
+                ["refreshToken"] = refreshToken
+            });
     }
 
     private AuthenticatedUserContext GetAuthenticatedUserContext()

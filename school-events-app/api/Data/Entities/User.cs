@@ -18,6 +18,8 @@ public sealed class User
 
     public ICollection<UserIdentity> Identities { get; set; } = new List<UserIdentity>();
 
+    public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
+
     public ICollection<Booking> Bookings { get; set; } = new List<Booking>();
 
     public ICollection<SchoolEvent> OrganizedEvents { get; set; } = new List<SchoolEvent>();

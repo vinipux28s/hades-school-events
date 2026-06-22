@@ -14,11 +14,11 @@ namespace api.Controllers;
 [Authorize]
 public sealed class UsersController(
     SchoolEventsDbContext dbContext,
-    ITokenService tokenService,
+    IAuthService authService,
     TimeProvider timeProvider) : ControllerBase
 {
     private readonly SchoolEventsDbContext _dbContext = dbContext;
-    private readonly ITokenService _tokenService = tokenService;
+    private readonly IAuthService _authService = authService;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     [HttpPut("me")]
@@ -41,14 +41,14 @@ public sealed class UsersController(
         var nextDisplayName = request.DisplayName.Trim();
         if (user.DisplayName == nextDisplayName)
         {
-            return Ok(await _tokenService.CreateAuthResponseAsync(user, cancellationToken));
+            return Ok(await _authService.CreateAuthResponseForUserAsync(user, cancellationToken));
         }
 
         user.DisplayName = nextDisplayName;
         user.UpdatedAtUtc = _timeProvider.GetUtcNow();
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return Ok(await _tokenService.CreateAuthResponseAsync(user, cancellationToken));
+        return Ok(await _authService.CreateAuthResponseForUserAsync(user, cancellationToken));
     }
 
     private Guid GetAuthenticatedUserId()

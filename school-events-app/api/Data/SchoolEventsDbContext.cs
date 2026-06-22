@@ -9,6 +9,8 @@ public sealed class SchoolEventsDbContext(DbContextOptions<SchoolEventsDbContext
 
     public DbSet<UserIdentity> UserIdentities => Set<UserIdentity>();
 
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+
     public DbSet<SchoolEvent> Events => Set<SchoolEvent>();
 
     public DbSet<Booking> Bookings => Set<Booking>();

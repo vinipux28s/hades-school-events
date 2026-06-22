@@ -24,6 +24,7 @@ public sealed class AuthService(
     IHttpClientFactory httpClientFactory,
     IDistributedCache distributedCache,
     IOptions<ExternalAuthOptions> externalAuthOptions,
+    IOptions<JwtOptions> jwtOptions,
     TimeProvider timeProvider) : IAuthService
 {
     private const string GoogleScope = "openid email profile";
@@ -36,6 +37,7 @@ public sealed class AuthService(
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
     private readonly IDistributedCache _distributedCache = distributedCache;
     private readonly ExternalAuthOptions _externalAuthOptions = externalAuthOptions.Value;
+    private readonly JwtOptions _jwtOptions = jwtOptions.Value;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task<AuthResponse> RegisterLocalAsync(RegisterRequest request, CancellationToken cancellationToken)
@@ -79,7 +81,7 @@ public sealed class AuthService(
         _dbContext.Users.Add(user);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return await _tokenService.CreateAuthResponseAsync(user, cancellationToken);
+        return await IssueAuthResponseAsync(user, cancellationToken);
     }
 
     public async Task<AuthResponse> LoginLocalAsync(LocalLoginRequest request, CancellationToken cancellationToken)
@@ -111,7 +113,34 @@ public sealed class AuthService(
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return await _tokenService.CreateAuthResponseAsync(user, cancellationToken);
+        return await IssueAuthResponseAsync(user, cancellationToken);
+    }
+
+    public async Task<AuthResponse> RefreshAsync(RefreshTokenRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken))
+        {
+            throw new AuthException("Refresh token is required.", HttpStatusCode.BadRequest);
+        }
+
+        var tokenHash = HashRefreshToken(request.RefreshToken);
+        var now = _timeProvider.GetUtcNow();
+
+        var refreshToken = await _dbContext.RefreshTokens
+            .Include(token => token.User)
+            .ThenInclude(user => user.Identities)
+            .SingleOrDefaultAsync(token => token.TokenHash == tokenHash, cancellationToken)
+            ?? throw new AuthException("Invalid or expired refresh token.", HttpStatusCode.Unauthorized);
+
+        if (!refreshToken.IsActive(now))
+        {
+            throw new AuthException("Invalid or expired refresh token.", HttpStatusCode.Unauthorized);
+        }
+
+        refreshToken.UsedAtUtc = now;
+        refreshToken.User.UpdatedAtUtc = now;
+
+        return await IssueAuthResponseAsync(refreshToken.User, cancellationToken);
     }
 
     public async Task<AuthResponse> SetLocalPasswordAsync(
@@ -153,7 +182,7 @@ public sealed class AuthService(
             .Include(existingUser => existingUser.Identities)
             .SingleAsync(existingUser => existingUser.Id == user.Id, cancellationToken);
 
-        return await _tokenService.CreateAuthResponseAsync(refreshedUser, cancellationToken);
+        return await IssueAuthResponseAsync(refreshedUser, cancellationToken);
     }
 
     public Task<ExternalChallengeResponse> StartExternalLoginAsync(
@@ -241,7 +270,7 @@ public sealed class AuthService(
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
-            var auth = await _tokenService.CreateAuthResponseAsync(linkedIdentity.User, cancellationToken);
+            var auth = await IssueAuthResponseAsync(linkedIdentity.User, cancellationToken);
             return new ExternalLoginResult(auth, statePayload.Platform);
         }
 
@@ -293,8 +322,44 @@ public sealed class AuthService(
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        var authResponse = await _tokenService.CreateAuthResponseAsync(user, cancellationToken);
+        var authResponse = await IssueAuthResponseAsync(user, cancellationToken);
         return new ExternalLoginResult(authResponse, statePayload.Platform);
+    }
+
+    public async Task<AuthResponse> CreateAuthResponseForUserAsync(User user, CancellationToken cancellationToken)
+    {
+        return await IssueAuthResponseAsync(user, cancellationToken);
+    }
+
+    private async Task<AuthResponse> IssueAuthResponseAsync(User user, CancellationToken cancellationToken)
+    {
+        var refreshToken = CreateRefreshToken(user.Id);
+        _dbContext.RefreshTokens.Add(refreshToken.Entity);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return await _tokenService.CreateAuthResponseAsync(user, refreshToken.PlaintextToken, cancellationToken);
+    }
+
+    private RefreshTokenIssue CreateRefreshToken(Guid userId)
+    {
+        var plaintextToken = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(64));
+        var now = _timeProvider.GetUtcNow();
+
+        return new RefreshTokenIssue(
+            plaintextToken,
+            new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                TokenHash = HashRefreshToken(plaintextToken),
+                CreatedAtUtc = now,
+                ExpiresAtUtc = now.AddDays(_jwtOptions.RefreshTokenLifetimeDays)
+            });
+    }
+
+    private static string HashRefreshToken(string refreshToken)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken));
+        return Convert.ToHexString(hash);
     }
 
     private async Task<OAuthStatePayload> GetAndDeleteStatePayloadAsync(
@@ -557,6 +622,10 @@ public sealed class AuthService(
         string? UserAgent,
         string? IpAddress,
         DateTimeOffset CreatedAtUtc);
+
+    private sealed record RefreshTokenIssue(
+        string PlaintextToken,
+        RefreshToken Entity);
 
     private sealed class GoogleTokenResponse
     {
