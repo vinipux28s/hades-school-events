@@ -3,15 +3,42 @@ name: 'Automatic Application Release'
 on:
   push:
     branches:
-      - main     # Triggers automatically on any push to the main branch
+      - main
     paths:
-      - 'school-events-app/client/**'   # ONLY triggers if files inside your frontend/Tauri app directory change
+      - 'school-events-app/client/**'
       - '.github/workflows/release.yml'
-    workflow_dispatch:
+  workflow_dispatch:
 
 jobs:
-  # Job 1: Compile and package the Windows Desktop Installer
+  # Job 1: Quick Initializer to create the release target placeholder
+  create-release:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.build_tag.outputs.tag }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Generate Dynamic Build Tag
+        id: build_tag
+        shell: bash
+        run: |
+          echo "tag=main-$(date +'%Y%m%d')-${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+
+      - name: Initialize GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.build_tag.outputs.tag }}
+          name: 'Hades Auto-Build (${{ steps.build_tag.outputs.tag }})'
+          body: 'Automatic build optimized release payload.'
+          draft: false
+          prerelease: true
+
+  # Job 2: Run Windows Compilation
   build-desktop:
+    needs: create-release
     permissions:
       contents: write
     runs-on: windows-latest
@@ -26,15 +53,21 @@ jobs:
           cache: 'npm'
           cache-dependency-path: './school-events-app/client/package-lock.json'
 
+      - name: Cache Next.js Compiler Output
+        uses: actions/cache@v4
+        with:
+          path: school-events-app/client/.next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('school-events-app/client/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-
+
       - name: Install Rust Stable Toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Generate Dynamic Build Tag
-        id: build_tag
-        shell: bash
-        run: |
-          # Creates a unique tag name using the date and short commit SHA (e.g., main-20260324-a1b2c3d)
-          echo "tag=main-$(date +'%Y%m%d')-${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+      - name: Cache Rust Cargo Dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './school-events-app/client/src-tauri -> target'
 
       - name: Install Frontend Dependencies
         run: |
@@ -48,15 +81,13 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: https://api.hades.oleksandr-vinichenko.xyz
         with:
           projectPath: './school-events-app/client'
-          tagName: ${{ steps.build_tag.outputs.tag }}
-          releaseName: 'Hades Auto-Build (${{ steps.build_tag.outputs.tag }})'
-          releaseBody: 'Automatic build generated from a push update to the main branch.'
-          releaseDraft: false # Changes this to a public release instantly so it's ready to download
-          prerelease: true    # Marks it as a pre-release since it's a rolling branch build
+          tagName: ${{ needs.create-release.outputs.tag }}
+          releaseDraft: false
+          prerelease: true
 
-  # Job 2: Compile and package the Android APK
+  # Job 3: Run Android Compilation & Automated Signing
   build-android:
-    needs: build-desktop # Waits for the desktop job to create the release post first
+    needs: create-release
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -71,36 +102,65 @@ jobs:
           cache: 'npm'
           cache-dependency-path: './school-events-app/client/package-lock.json'
 
+      - name: Cache Next.js Compiler Output
+        uses: actions/cache@v4
+        with:
+          path: school-events-app/client/.next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('school-events-app/client/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-
+
       - name: Set up Java JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+          cache: 'gradle'
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Generate Dynamic Build Tag
-        id: build_tag
-        shell: bash
-        run: |
-          echo "tag=main-$(date +'%Y%m%d')-${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+      - name: Install Rust Stable Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust Android Target Compilation
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './school-events-app/client/src-tauri -> target'
 
       - name: Install Frontend Dependencies
         run: |
           cd school-events-app/client
           npm install
 
-      - name: Compile Unsigned Android APK Bundle
+      - name: Compile Unsigned Production Android APKs
         env:
           NEXT_PUBLIC_API_BASE_URL: https://api.hades.oleksandr-vinichenko.xyz
         run: |
           cd school-events-app/client
           npm run tauri android build -- --apk --split-per-abi
 
-      - name: Upload Android Bundle to the Created Release
+      - name: Ad-Hoc Sign Android APKs for Sideloading
+        run: |
+          # 1. Generate an ad-hoc throwaway signing keystore identity
+          keytool -genkey -v -keystore test.keystore -alias hadeskey -keyalg RSA -keysize 2048 -validity 10000 -storepass androidpass -keypass androidpass -dname "CN=Hades, O=HadesDev, C=US"
+          
+          # 2. Iterate through the split files, sign them, and rename them clearly
+          for apk in school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/**/*.apk; do
+            if [ -f "$apk" ]; then
+              echo "Signing binary target: $apk"
+              jarsigner -verbose -keystore test.keystore -storepass androidpass -keypass androidpass "$apk" hadeskey
+              
+              # Swap the extension tag name from -unsigned.apk over to -signed.apk
+              new_name="${apk/-unsigned.apk/-signed.apk}"
+              mv "$apk" "$new_name"
+              echo "Successfully generated signed package: $new_name"
+            fi
+          done
+
+      - name: Upload Android Binaries to Existing Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.build_tag.outputs.tag }}
+          tag_name: ${{ needs.create-release.outputs.tag }}
           files: |
             school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
