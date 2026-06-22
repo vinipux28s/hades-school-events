@@ -141,11 +141,6 @@ public sealed class EventsController(
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<RegistrationResponse>> BookSpot(Guid id, CancellationToken cancellationToken)
     {
-        if (!User.IsInRole(nameof(UserRole.Student)))
-        {
-            return Forbid();
-        }
-
         var userId = GetAuthenticatedUserId();
         var schoolEvent = await _dbContext.Events.FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
         if (schoolEvent is null)

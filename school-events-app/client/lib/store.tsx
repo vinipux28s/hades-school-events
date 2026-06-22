@@ -199,7 +199,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [ready, refreshEvents])
 
   useEffect(() => {
-    if (!ready || !auth.token || auth.user?.role !== "Student") return
+    if (!ready || !auth.token) return
     fetchMyRegistrations(auth)
       .then(mergeRegistrations)
       .catch(() => undefined)
@@ -376,7 +376,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ),
       }))
       await refreshEvents()
-      if (auth.user?.role === "Student") {
+      if (auth.token) {
         const registrations = await fetchMyRegistrations(auth)
         mergeRegistrations(registrations)
       }

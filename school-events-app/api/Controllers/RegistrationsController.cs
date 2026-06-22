@@ -28,11 +28,6 @@ public sealed class RegistrationsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> CancelRegistration(Guid id, CancellationToken cancellationToken)
     {
-        if (!User.IsInRole(nameof(UserRole.Student)))
-        {
-            return Forbid();
-        }
-
         var userId = GetAuthenticatedUserId();
         var booking = await _dbContext.Bookings
             .FirstOrDefaultAsync(currentBooking => currentBooking.Id == id && currentBooking.UserId == userId, cancellationToken);
@@ -88,11 +83,6 @@ public sealed class RegistrationsController(
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<IReadOnlyCollection<MyRegistrationResponse>>> GetMyRegistrations(CancellationToken cancellationToken)
     {
-        if (!User.IsInRole(nameof(UserRole.Student)))
-        {
-            return Forbid();
-        }
-
         var userId = GetAuthenticatedUserId();
         var registrations = await _dbContext.Bookings
             .AsNoTracking()

@@ -49,6 +49,8 @@ export function AppShell() {
     { id: "profile", label: "Profile", icon: UserIcon },
   ]
   const organizerNav: { id: View; label: string; icon: typeof LayoutGrid }[] = [
+    { id: "events", label: "Browse Events", icon: LayoutGrid },
+    { id: "registrations", label: "My Registrations", icon: Ticket },
     { id: "manage", label: "My Events", icon: LayoutGrid },
     { id: "activity", label: "Activity", icon: Bell },
     { id: "profile", label: "Profile", icon: UserIcon },
