@@ -9,7 +9,10 @@ import { OrganizerEventDetail } from "@/components/organizer/organizer-event-det
 
 export function OrganizerEventPage() {
   const { currentUser, loadOrganizerCollections, navigate, route, state } = useStore()
-  const eventId = useMemo(() => route.split("/dashboard/manage/event/")[1]?.split(/[?#]/)[0] ?? "", [route])
+  const eventId = useMemo(() => {
+    const [, search = ""] = route.split("?")
+    return new URLSearchParams(search).get("id") ?? ""
+  }, [route])
   const event = useMemo(() => state.events.find((entry) => entry.id === eventId) ?? null, [eventId, state.events])
 
   useEffect(() => {

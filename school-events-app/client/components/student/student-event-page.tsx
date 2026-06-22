@@ -18,7 +18,10 @@ import { StudentEventDetail } from "@/components/student/student-event-detail"
 export function StudentEventPage() {
   const { state, currentUser, registerForEvent, cancelRegistration, navigate, route } = useStore()
   const [actionId, setActionId] = useState("")
-  const eventId = useMemo(() => route.split("/dashboard/browse/event/")[1]?.split(/[?#]/)[0] ?? "", [route])
+  const eventId = useMemo(() => {
+    const [, search = ""] = route.split("?")
+    return new URLSearchParams(search).get("id") ?? ""
+  }, [route])
   const event = useMemo(
     () => state.events.find((entry) => entry.id === eventId && entry.status === "PUBLISHED") ?? null,
     [eventId, state.events],

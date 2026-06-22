@@ -242,7 +242,7 @@ export function StudentCatalog() {
                   if (!selectedRegistration) return
                   void onCancel(selectedRegistration.id, selectedEvent.title)
                 }}
-                onOpenDedicatedPage={() => navigate(`/dashboard/browse/event/${selectedEvent.id}`)}
+                onOpenDedicatedPage={() => navigate(`/dashboard/browse/event?id=${selectedEvent.id}`)}
               />
             </div>
           )}
@@ -253,9 +253,9 @@ export function StudentCatalog() {
 }
 
 function getRouteEventId(route: string) {
-  const pathMatch = route.match(/^\/dashboard\/browse\/event\/([^?]+)/)
-  if (pathMatch) {
-    return decodeURIComponent(pathMatch[1] ?? "")
+  if (route.startsWith("/dashboard/browse/event")) {
+    const [, search = ""] = route.split("?")
+    return new URLSearchParams(search).get("id") ?? ""
   }
 
   const [, search = ""] = route.split("?")

@@ -143,10 +143,10 @@ export function AppShell() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
-        {view === "events" && (route.startsWith("/dashboard/browse/event/") ? <StudentEventPage /> : <StudentCatalog />)}
+        {view === "events" && (route.startsWith("/dashboard/browse/event") ? <StudentEventPage /> : <StudentCatalog />)}
         {view === "registrations" && <MyRegistrations />}
         {view === "manage" &&
-          (route.startsWith("/dashboard/manage/event/") ? <OrganizerEventPage /> : <OrganizerEvents />)}
+          (route.startsWith("/dashboard/manage/event") ? <OrganizerEventPage /> : <OrganizerEvents />)}
         {view === "activity" && <ActivityCenter />}
         {view === "profile" && <ProfilePanel />}
       </main>

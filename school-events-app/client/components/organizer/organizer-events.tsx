@@ -277,7 +277,7 @@ export function OrganizerEvents() {
                   (registration) => registration.eventId === selectedEvent.id && registration.status === "CONFIRMED",
                 )}
                 waitlist={waitlistFor(state, selectedEvent.id)}
-                onOpenDedicatedPage={() => navigate(`/dashboard/manage/event/${selectedEvent.id}`)}
+                onOpenDedicatedPage={() => navigate(`/dashboard/manage/event?id=${selectedEvent.id}`)}
               />
             </div>
           )}
