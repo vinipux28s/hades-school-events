@@ -5,5 +5,5 @@ namespace api.Services.Auth;
 
 public interface ITokenService
 {
-    Task<AuthResponse> CreateAuthResponseAsync(User user, CancellationToken cancellationToken);
+    Task<AuthResponse> CreateAuthResponseAsync(User user, string refreshToken, CancellationToken cancellationToken);
 }

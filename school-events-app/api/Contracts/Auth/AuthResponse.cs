@@ -4,6 +4,7 @@ namespace api.Contracts.Auth;
 
 public sealed record AuthResponse(
     string AccessToken,
+    string RefreshToken,
     DateTimeOffset ExpiresAtUtc,
     AuthenticatedUserResponse User);
 

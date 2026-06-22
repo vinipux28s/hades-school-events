@@ -16,7 +16,10 @@ Authentication__OAuthStateLifetimeMinutes=10
 Authentication__Jwt__Issuer=school-events-api
 Authentication__Jwt__Audience=school-events-client
 Authentication__Jwt__SigningKey=replace-with-a-random-32-byte-minimum-secret
-Authentication__Jwt__AccessTokenLifetimeMinutes=60
+Authentication__Jwt__AccessTokenLifetimeMinutes=15
+Authentication__Jwt__RefreshTokenLifetimeDays=30
+
+Redis__ConnectionString=school-events-redis:6379
 
 Authentication__Google__ClientId=
 Authentication__Google__ClientSecret=
@@ -44,3 +47,5 @@ For Tauri desktop builds, use:
 ```env
 VITE_AUTH_PLATFORM=desktop
 ```
+
+Authorization-sensitive event management paths re-check the user's current role through .NET HybridCache. When `Redis__ConnectionString` is configured, Redis acts as the distributed L2 cache behind the API container's local L1 cache.

@@ -16,7 +16,7 @@ public sealed class JwtTokenService(
     private readonly JwtOptions _jwtOptions = jwtOptions.Value;
     private readonly TimeProvider _timeProvider = timeProvider;
 
-    public Task<AuthResponse> CreateAuthResponseAsync(User user, CancellationToken cancellationToken)
+    public Task<AuthResponse> CreateAuthResponseAsync(User user, string refreshToken, CancellationToken cancellationToken)
     {
         var issuedAtUtc = _timeProvider.GetUtcNow();
         var expiresAtUtc = issuedAtUtc.AddMinutes(_jwtOptions.AccessTokenLifetimeMinutes);
@@ -48,6 +48,7 @@ public sealed class JwtTokenService(
 
         return Task.FromResult(new AuthResponse(
             tokenHandler.WriteToken(token),
+            refreshToken,
             expiresAtUtc,
             new AuthenticatedUserResponse(
                 user.Id,

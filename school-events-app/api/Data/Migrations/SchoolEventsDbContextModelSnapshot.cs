@@ -65,6 +65,42 @@ namespace api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("api.Data.Entities.RefreshToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset?>("UsedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "ExpiresAtUtc");
+
+                    b.ToTable("refresh_tokens", (string)null);
+                });
+
             modelBuilder.Entity("api.Data.Entities.SchoolEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -226,6 +262,17 @@ namespace api.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("api.Data.Entities.RefreshToken", b =>
+                {
+                    b.HasOne("api.Data.Entities.User", "User")
+                        .WithMany("RefreshTokens")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("api.Data.Entities.SchoolEvent", b =>
                 {
                     b.HasOne("api.Data.Entities.User", "Organizer")
@@ -260,6 +307,8 @@ namespace api.Data.Migrations
                     b.Navigation("Identities");
 
                     b.Navigation("OrganizedEvents");
+
+                    b.Navigation("RefreshTokens");
                 });
 #pragma warning restore 612, 618
         }
