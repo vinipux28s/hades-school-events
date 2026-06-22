@@ -13,7 +13,6 @@ import {
   ApiError,
   cancelEvent as cancelEventRequest,
   cancelRegistration as cancelRegistrationRequest,
-  fetchAdminUsers,
   fetchEvent,
   fetchEvents,
   fetchMyRegistrations,
@@ -73,7 +72,6 @@ interface StoreContextValue {
   setLocalPassword: (password: string) => Promise<void>
   refreshEvents: () => Promise<void>
   loadOrganizerCollections: (eventId: string) => Promise<void>
-  loadAdminUsers: () => Promise<void>
   signup: (input: { name: string; email: string; password: string }) => Promise<User>
   login: (email: string, password: string) => Promise<User>
   logout: () => void
@@ -149,17 +147,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     [auth, mergeRegistrations],
   )
-
-  const loadAdminUsers = useCallback(async () => {
-    const users = await fetchAdminUsers(auth)
-    if (!users) {
-      return
-    }
-    setState((current) => ({
-      ...current,
-      users,
-    }))
-  }, [auth])
 
   const handleAuthenticated = useCallback(
     (response: AuthResponse) => {
@@ -417,7 +404,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setLocalPassword,
     refreshEvents,
     loadOrganizerCollections,
-    loadAdminUsers,
     signup,
     login,
     logout,

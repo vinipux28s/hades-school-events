@@ -22,9 +22,21 @@ public sealed class AdminController(
 
     [HttpGet]
     [ProducesResponseType<IReadOnlyCollection<AdminUserResponse>>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyCollection<AdminUserResponse>>> GetUsers(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyCollection<AdminUserResponse>>> GetUsers(
+        [FromQuery] string? query,
+        CancellationToken cancellationToken)
     {
-        var users = await _dbContext.Users
+        IQueryable<Data.Entities.User> usersQuery = _dbContext.Users.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var normalizedQuery = $"%{query.Trim()}%";
+            usersQuery = usersQuery.Where(user =>
+                EF.Functions.ILike(user.DisplayName, normalizedQuery)
+                || EF.Functions.ILike(user.Email, normalizedQuery));
+        }
+
+        var users = await usersQuery
             .AsNoTracking()
             .OrderBy(user => user.Role)
             .ThenBy(user => user.DisplayName)

@@ -158,8 +158,13 @@ export async function fetchMyRegistrations(auth: AuthState) {
   )
 }
 
-export async function fetchAdminUsers(auth: AuthState) {
-  const response = await fetch(`${apiBaseUrl}/api/admin/users`, {
+export async function fetchAdminUsers(auth: AuthState, query: string) {
+  const params = new URLSearchParams()
+  if (query.trim()) {
+    params.set("query", query.trim())
+  }
+
+  const response = await fetch(`${apiBaseUrl}/api/admin/users${params.size > 0 ? `?${params.toString()}` : ""}`, {
     headers: buildHeaders(auth),
   })
 

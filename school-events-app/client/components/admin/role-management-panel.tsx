@@ -1,38 +1,59 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { FormEvent, useState } from "react"
 import { toast } from "sonner"
-import { Shield, UserCog } from "lucide-react"
+import { Search, Shield, UserCog } from "lucide-react"
+import { fetchAdminUsers, updateAdminUserRole } from "@/lib/api"
 import { ApiError, useStore } from "@/lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import type { Role } from "@/lib/types"
+import type { Role, User } from "@/lib/types"
 
 const roleOptions: Role[] = ["student", "organizer"]
 
 export function RoleManagementPanel() {
-  const { currentUser, state, setUserRole } = useStore()
+  const { auth, currentUser } = useStore()
+  const [query, setQuery] = useState("")
+  const [searched, setSearched] = useState(false)
+  const [loading, setLoading] = useState(false)
   const [savingId, setSavingId] = useState("")
-
-  const users = useMemo(
-    () =>
-      [...state.users].sort((a, b) => {
-        if (a.role !== b.role) return a.role.localeCompare(b.role)
-        return a.name.localeCompare(b.name) || a.email.localeCompare(b.email)
-      }),
-    [state.users],
-  )
+  const [results, setResults] = useState<User[]>([])
 
   if (currentUser?.role !== "superadmin") return null
 
-  const handleRoleChange = async (userId: string, role: Role) => {
-    setSavingId(userId)
+  const handleSearch = async (event?: FormEvent) => {
+    event?.preventDefault()
+    const normalized = query.trim()
+    if (!normalized) {
+      setResults([])
+      setSearched(false)
+      return
+    }
+
+    setLoading(true)
+    setSearched(true)
     try {
-      const updated = await setUserRole(userId, role)
+      const users = await fetchAdminUsers(auth, normalized)
+      setResults(users ?? [])
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
+      else toast.error("Could not search users.")
+      setResults([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleRoleChange = async (user: User, role: Role) => {
+    setSavingId(user.id)
+    try {
+      const updated = await updateAdminUserRole(auth, user, role)
+      setResults((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)))
       toast.success(`${updated.name} is now ${updated.role}.`)
     } catch (err) {
       if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
@@ -56,22 +77,43 @@ export function RoleManagementPanel() {
         </div>
       </CardHeader>
       <CardContent>
-        {users.length === 0 ? (
+        <form onSubmit={(event) => void handleSearch(event)} className="mb-4 flex flex-col gap-3 sm:flex-row">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search by display name or email"
+              className="pl-9"
+            />
+          </div>
+          <Button type="submit" disabled={loading || !query.trim()}>
+            {loading ? "Searching..." : "Search"}
+          </Button>
+        </form>
+
+        {!searched ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Search />
+              </EmptyMedia>
+              <EmptyTitle>Search for a user</EmptyTitle>
+              <EmptyDescription>Find accounts by username or email before changing roles.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : results.length === 0 ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <Shield />
               </EmptyMedia>
               <EmptyTitle>No users found</EmptyTitle>
-              <EmptyDescription>User accounts will appear here after they sign in.</EmptyDescription>
+              <EmptyDescription>Try a different username or email search.</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
-          <>
-            <p className="mb-4 text-xs text-muted-foreground">
-              Visible accounts come from the current app state. Promoting to organizer works against both the legacy and current admin APIs.
-            </p>
-            <Table>
+          <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>User</TableHead>
@@ -81,7 +123,7 @@ export function RoleManagementPanel() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users.map((user) => {
+              {results.map((user) => {
                 const isSelf = user.id === currentUser.id
                 const isSuperAdmin = user.role === "superadmin"
                 const isLocked = isSelf || isSuperAdmin || savingId === user.id
@@ -106,7 +148,7 @@ export function RoleManagementPanel() {
                             value={user.role}
                             onValueChange={(value) => {
                               if (value === user.role) return
-                              void handleRoleChange(user.id, value as Role)
+                              void handleRoleChange(user, value as Role)
                             }}
                           >
                             <SelectTrigger size="sm" className="w-full">
@@ -132,8 +174,7 @@ export function RoleManagementPanel() {
                 )
               })}
             </TableBody>
-            </Table>
-          </>
+          </Table>
         )}
       </CardContent>
     </Card>
