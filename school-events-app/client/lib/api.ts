@@ -159,9 +159,10 @@ export async function fetchMyRegistrations(auth: AuthState) {
 }
 
 export async function fetchAdminUsers(auth: AuthState, query: string) {
+  const normalizedQuery = query.trim().toLowerCase()
   const params = new URLSearchParams()
-  if (query.trim()) {
-    params.set("query", query.trim())
+  if (normalizedQuery) {
+    params.set("query", normalizedQuery)
   }
 
   const response = await fetch(`${apiBaseUrl}/api/admin/users${params.size > 0 ? `?${params.toString()}` : ""}`, {
@@ -176,7 +177,15 @@ export async function fetchAdminUsers(auth: AuthState, query: string) {
     throw await toApiError(response, "Unable to load users.")
   }
 
-  return ((await response.json()) as AdminUserApiResponse[]).map(normalizeAdminUser)
+  const users = ((await response.json()) as AdminUserApiResponse[]).map(normalizeAdminUser)
+  if (!normalizedQuery) {
+    return users
+  }
+
+  return users.filter((user) => {
+    const haystacks = [user.name, user.email]
+    return haystacks.some((value) => value.toLowerCase().includes(normalizedQuery))
+  })
 }
 
 export async function updateAdminUserRole(auth: AuthState, user: User, role: User["role"]) {
