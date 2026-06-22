@@ -80,14 +80,12 @@ export function AuthScreen() {
               <GoogleIcon className="size-4" />
               <span className="flex flex-col items-start">
                 <span className="text-sm">Continue with Google</span>
-                <span className="text-xs font-mono text-muted-foreground">Real OAuth challenge</span>
               </span>
             </Button>
             <Button type="button" variant="outline" className="justify-start" onClick={() => window.location.assign(buildOAuthLoginUrl("github"))}>
               <GitHubIcon className="size-4" />
               <span className="flex flex-col items-start">
                 <span className="text-sm">Continue with GitHub</span>
-                <span className="text-xs font-mono text-muted-foreground">Real OAuth challenge</span>
               </span>
             </Button>
             <p className="pt-1 text-center text-xs text-muted-foreground">
