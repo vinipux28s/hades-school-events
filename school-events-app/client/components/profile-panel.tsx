@@ -16,10 +16,10 @@ export function ProfilePanel() {
 
   if (!currentUser) return null
 
-  const onSubmit = (e: React.FormEvent) => {
+  const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
-      updateProfile({ name })
+      await updateProfile({ name })
       toast.success("Profile updated.")
     } catch (err) {
       if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)

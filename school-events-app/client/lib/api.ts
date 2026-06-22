@@ -1,6 +1,7 @@
 import { apiBaseUrl } from "@/lib/runtime"
 import type {
   AdminUserApiResponse,
+  AuthResponse,
   AuthState,
   EventApiResponse,
   EventFilters,
@@ -156,6 +157,23 @@ export async function fetchMyRegistrations(auth: AuthState) {
   return ((await response.json()) as Array<Record<string, unknown>>).map((entry) =>
     normalizeRegistration(entry, "student"),
   )
+}
+
+export async function updateProfile(auth: AuthState, input: { name: string }) {
+  const response = await fetch(`${apiBaseUrl}/api/users/me`, {
+    method: "PUT",
+    headers: {
+      ...buildHeaders(auth),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ displayName: input.name.trim() }),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to update your profile.")
+  }
+
+  return (await response.json()) as AuthResponse
 }
 
 export async function fetchAdminUsers(auth: AuthState, query: string) {

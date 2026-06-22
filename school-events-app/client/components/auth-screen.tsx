@@ -15,6 +15,7 @@ import { Separator } from "@/components/ui/separator"
 export function AuthScreen() {
   const { route } = useStore()
   const defaultTab = route.startsWith("/signup") ? "signup" : "login"
+  const sessionExpired = new URLSearchParams(route.split("?")[1] ?? "").get("reason") === "session-expired"
 
   const handleError = (err: unknown) => {
     if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
@@ -41,6 +42,11 @@ export function AuthScreen() {
           <CardDescription>Sign in or create a student account to continue.</CardDescription>
         </CardHeader>
         <CardContent>
+          {sessionExpired && (
+            <div className="mb-4 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
+              Your session expired. Sign in again to continue.
+            </div>
+          )}
           <Tabs defaultValue={defaultTab}>
             <TabsList className="w-full">
               <TabsTrigger value="login" className="flex-1">

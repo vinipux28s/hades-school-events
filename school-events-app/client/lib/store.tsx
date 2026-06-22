@@ -20,6 +20,7 @@ import {
   fetchOrganizerWaitlist,
   publishEvent as publishEventRequest,
   registerForEvent as registerForEventRequest,
+  updateProfile as updateProfileRequest,
   updateAdminUserRole,
   upsertEvent,
   userFromAuth,
@@ -75,7 +76,7 @@ interface StoreContextValue {
   signup: (input: { name: string; email: string; password: string }) => Promise<User>
   login: (email: string, password: string) => Promise<User>
   logout: () => void
-  updateProfile: (input: { name: string }) => void
+  updateProfile: (input: { name: string }) => Promise<User>
   setUserRole: (userId: string, role: User["role"]) => Promise<User>
   createEvent: (input: EventInput) => Promise<SchoolEvent>
   updateEvent: (id: string, input: EventInput) => Promise<SchoolEvent>
@@ -103,6 +104,46 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     startTransition(() => setRoute(nextRoute || "/"))
   }, [])
+
+  const applyAuthenticatedState = useCallback((nextAuth: AuthState) => {
+    persistAuth(nextAuth)
+    setAuth(nextAuth)
+    const nextUser = userFromAuth(nextAuth)
+    setState((current) => ({
+      ...current,
+      users: nextUser ? upsertUser(current.users, nextUser) : current.users,
+    }))
+  }, [])
+
+  const expireSession = useCallback(() => {
+    clearAuth()
+    setAuth({ token: "", user: null })
+    setState((current) => ({ ...current, registrations: [], users: [] }))
+    navigate("/login?reason=session-expired")
+  }, [navigate])
+
+  const rethrowIfUnauthorized = useCallback(
+    (error: unknown): never => {
+      if (error instanceof ApiError && error.status === 401) {
+        expireSession()
+        throw new ApiError(401, "Session expired. Please sign in again.")
+      }
+
+      throw error
+    },
+    [expireSession],
+  )
+
+  const withSessionHandling = useCallback(
+    async <T,>(work: () => Promise<T>) => {
+      try {
+        return await work()
+      } catch (error) {
+        return rethrowIfUnauthorized(error)
+      }
+    },
+    [rethrowIfUnauthorized],
+  )
 
   const mergeRegistrations = useCallback((incoming: Registration[]) => {
     setState((current) => {
@@ -139,29 +180,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const loadOrganizerCollections = useCallback(
     async (eventId: string) => {
       if (!auth.token || !canManageEvents(auth.user)) return
-      const [confirmed, waitlist] = await Promise.all([
-        fetchOrganizerRegistrations(auth, eventId),
-        fetchOrganizerWaitlist(auth, eventId),
-      ])
-      mergeRegistrations([...confirmed, ...waitlist])
+      await withSessionHandling(async () => {
+        const [confirmed, waitlist] = await Promise.all([
+          fetchOrganizerRegistrations(auth, eventId),
+          fetchOrganizerWaitlist(auth, eventId),
+        ])
+        mergeRegistrations([...confirmed, ...waitlist])
+      })
     },
-    [auth, mergeRegistrations],
+    [auth, mergeRegistrations, withSessionHandling],
   )
 
   const handleAuthenticated = useCallback(
     (response: AuthResponse) => {
       const normalizedResponse = normalizeAuthResponse(response)
       const nextAuth = { token: normalizedResponse.accessToken, user: normalizedResponse.user }
-      persistAuth(nextAuth)
-      setAuth(nextAuth)
-      const nextUser = userFromAuth(nextAuth)
-      setState((current) => ({
-        ...current,
-        users: nextUser ? upsertUser(current.users, nextUser) : current.users,
-      }))
+      applyAuthenticatedState(nextAuth)
       navigate(resolvePostAuthRoute(nextAuth.user?.role))
     },
-    [navigate],
+    [applyAuthenticatedState, navigate],
   )
 
   useEffect(() => {
@@ -193,17 +230,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!ready) return
-    void refreshEvents().catch(() => {
+    void refreshEvents().catch((error) => {
+      if (error instanceof ApiError && error.status === 401) {
+        expireSession()
+        return
+      }
       setState((current) => ({ ...current, events: [] }))
     })
-  }, [ready, refreshEvents])
+  }, [expireSession, ready, refreshEvents])
 
   useEffect(() => {
     if (!ready || !auth.token) return
     fetchMyRegistrations(auth)
       .then(mergeRegistrations)
-      .catch(() => undefined)
-  }, [auth, mergeRegistrations, ready])
+      .catch((error) => {
+        if (error instanceof ApiError && error.status === 401) {
+          expireSession()
+        }
+      })
+  }, [auth, expireSession, mergeRegistrations, ready])
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -254,134 +299,148 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const setLocalPassword = useCallback(
     async (password: string) => {
-      const response = await fetch(`${apiBaseUrl}/api/auth/password`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${auth.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ password }),
+      await withSessionHandling(async () => {
+        const response = await fetch(`${apiBaseUrl}/api/auth/password`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${auth.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ password }),
+        })
+
+        if (!response.ok) {
+          throw await toAuthError(response, "Unable to save your password.")
+        }
+
+        handleAuthenticated((await response.json()) as AuthResponse)
       })
-
-      if (!response.ok) {
-        throw await toAuthError(response, "Unable to save your password.")
-      }
-
-      handleAuthenticated((await response.json()) as AuthResponse)
     },
-    [auth.token, handleAuthenticated],
+    [auth.token, handleAuthenticated, withSessionHandling],
   )
 
   const updateProfile = useCallback(
-    (input: { name: string }) => {
+    async (input: { name: string }) => {
       if (!auth.user) throw new ApiError(401, "You must be signed in.")
-      const nextAuth = {
-        ...auth,
-        user: {
-          ...auth.user,
-          displayName: input.name,
-        },
-      }
-      persistAuth(nextAuth)
-      setAuth(nextAuth)
-      const nextUser = userFromAuth(nextAuth)
-      setState((current) => ({
-        ...current,
-        users: nextUser ? upsertUser(current.users, nextUser) : current.users,
-      }))
+
+      return withSessionHandling(async () => {
+        const authResponse = await updateProfileRequest(auth, input)
+        const normalizedResponse = normalizeAuthResponse(authResponse)
+        const nextAuth = {
+          token: normalizedResponse.accessToken,
+          user: normalizedResponse.user,
+        }
+
+        applyAuthenticatedState(nextAuth)
+        return userFromAuth(nextAuth) as User
+      })
     },
-    [auth],
+    [applyAuthenticatedState, auth, withSessionHandling],
   )
 
   const setUserRole = useCallback(
     async (userId: string, role: User["role"]) => {
-      const existingUser = state.users.find((entry) => entry.id === userId)
-      if (!existingUser) {
-        throw new ApiError(404, "User not found in the current admin view.")
-      }
+      return withSessionHandling(async () => {
+        const existingUser = state.users.find((entry) => entry.id === userId)
+        if (!existingUser) {
+          throw new ApiError(404, "User not found in the current admin view.")
+        }
 
-      const updatedUser = await updateAdminUserRole(auth, existingUser, role)
-      setState((current) => ({
-        ...current,
-        users: upsertUser(current.users, updatedUser),
-      }))
-      return updatedUser
+        const updatedUser = await updateAdminUserRole(auth, existingUser, role)
+        setState((current) => ({
+          ...current,
+          users: upsertUser(current.users, updatedUser),
+        }))
+        return updatedUser
+      })
     },
-    [auth, state.users],
+    [auth, state.users, withSessionHandling],
   )
 
   const createEvent = useCallback(
     async (input: EventInput) => {
-      const created = await upsertEvent(auth, { ...input, status: "DRAFT" })
-      setState((current) => ({ ...current, events: [created, ...current.events] }))
-      navigate(`/dashboard/manage?event=${created.id}`)
-      return created
+      return withSessionHandling(async () => {
+        const created = await upsertEvent(auth, { ...input, status: "DRAFT" })
+        setState((current) => ({ ...current, events: [created, ...current.events] }))
+        navigate(`/dashboard/manage?event=${created.id}`)
+        return created
+      })
     },
-    [auth, navigate],
+    [auth, navigate, withSessionHandling],
   )
 
   const updateEvent = useCallback(
     async (id: string, input: EventInput) => {
-      const updated = await upsertEvent(auth, input, id)
-      setState((current) => ({
-        ...current,
-        events: current.events.map((event) => (event.id === updated.id ? updated : event)),
-      }))
-      return updated
+      return withSessionHandling(async () => {
+        const updated = await upsertEvent(auth, input, id)
+        setState((current) => ({
+          ...current,
+          events: current.events.map((event) => (event.id === updated.id ? updated : event)),
+        }))
+        return updated
+      })
     },
-    [auth],
+    [auth, withSessionHandling],
   )
 
   const publishEvent = useCallback(
     async (id: string) => {
-      const event = state.events.find((entry) => entry.id === id) ?? (await fetchEvent(id, auth))
-      const updated = await publishEventRequest(auth, event)
-      setState((current) => ({
-        ...current,
-        events: current.events.map((entry) => (entry.id === updated.id ? updated : entry)),
-      }))
+      await withSessionHandling(async () => {
+        const event = state.events.find((entry) => entry.id === id) ?? (await fetchEvent(id, auth))
+        const updated = await publishEventRequest(auth, event)
+        setState((current) => ({
+          ...current,
+          events: current.events.map((entry) => (entry.id === updated.id ? updated : entry)),
+        }))
+      })
     },
-    [auth, state.events],
+    [auth, state.events, withSessionHandling],
   )
 
   const cancelEvent = useCallback(
     async (id: string) => {
-      const event = state.events.find((entry) => entry.id === id) ?? (await fetchEvent(id, auth))
-      const updated = await cancelEventRequest(auth, event)
-      setState((current) => ({
-        ...current,
-        events: current.events.map((entry) => (entry.id === updated.id ? updated : entry)),
-      }))
+      await withSessionHandling(async () => {
+        const event = state.events.find((entry) => entry.id === id) ?? (await fetchEvent(id, auth))
+        const updated = await cancelEventRequest(auth, event)
+        setState((current) => ({
+          ...current,
+          events: current.events.map((entry) => (entry.id === updated.id ? updated : entry)),
+        }))
+      })
     },
-    [auth, state.events],
+    [auth, state.events, withSessionHandling],
   )
 
   const registerForEvent = useCallback(
     async (eventId: string) => {
-      const registration = await registerForEventRequest(auth, eventId)
-      mergeRegistrations([registration])
-      await refreshEvents()
-      return registration
+      return withSessionHandling(async () => {
+        const registration = await registerForEventRequest(auth, eventId)
+        mergeRegistrations([registration])
+        await refreshEvents()
+        return registration
+      })
     },
-    [auth, mergeRegistrations, refreshEvents],
+    [auth, mergeRegistrations, refreshEvents, withSessionHandling],
   )
 
   const cancelRegistration = useCallback(
     async (registrationId: string) => {
-      await cancelRegistrationRequest(auth, registrationId)
-      setState((current) => ({
-        ...current,
-        registrations: current.registrations.map((registration) =>
-          registration.id === registrationId ? { ...registration, status: "CANCELLED" } : registration,
-        ),
-      }))
-      await refreshEvents()
-      if (auth.token) {
-        const registrations = await fetchMyRegistrations(auth)
-        mergeRegistrations(registrations)
-      }
+      await withSessionHandling(async () => {
+        await cancelRegistrationRequest(auth, registrationId)
+        setState((current) => ({
+          ...current,
+          registrations: current.registrations.map((registration) =>
+            registration.id === registrationId ? { ...registration, status: "CANCELLED" } : registration,
+          ),
+        }))
+        await refreshEvents()
+        if (auth.token) {
+          const registrations = await fetchMyRegistrations(auth)
+          mergeRegistrations(registrations)
+        }
+      })
     },
-    [auth, mergeRegistrations, refreshEvents],
+    [auth, mergeRegistrations, refreshEvents, withSessionHandling],
   )
 
   const resetData = useCallback(async () => {
