@@ -149,23 +149,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setState((current) => {
       const byId = new Map(current.registrations.map((registration) => [registration.id, registration]))
       incoming.forEach((registration) => byId.set(registration.id, registration))
-      const usersById = new Map(current.users.map((user) => [user.id, user]))
-      incoming.forEach((registration) => {
-        if (registration.userId && (registration.userName || registration.userEmail)) {
-          usersById.set(registration.userId, {
-            id: registration.userId,
-            name: registration.userName || registration.userEmail || "Unknown",
-            email: registration.userEmail || "",
-            role: "student",
-          })
-        }
-      })
       return {
         ...current,
-        users: Array.from(usersById.values()),
+        users: mergeUsersFromRegistrations(current.users, incoming),
         registrations: Array.from(byId.values()),
       }
     })
+  }, [])
+
+  const replaceEventRegistrations = useCallback((eventId: string, incoming: Registration[]) => {
+    setState((current) => ({
+      ...current,
+      users: mergeUsersFromRegistrations(current.users, incoming),
+      registrations: [
+        ...current.registrations.filter((registration) => registration.eventId !== eventId),
+        ...incoming,
+      ],
+    }))
   }, [])
 
   const refreshEvents = useCallback(async () => {
@@ -185,10 +185,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           fetchOrganizerRegistrations(auth, eventId),
           fetchOrganizerWaitlist(auth, eventId),
         ])
-        mergeRegistrations([...confirmed, ...waitlist])
+        replaceEventRegistrations(eventId, [...confirmed, ...waitlist])
       })
     },
-    [auth, mergeRegistrations, withSessionHandling],
+    [auth, replaceEventRegistrations, withSessionHandling],
   )
 
   const handleAuthenticated = useCallback(
@@ -541,6 +541,21 @@ function resolvePostAuthRoute(role?: string | null) {
 
 function upsertUser(users: User[], user: User) {
   return [...users.filter((entry) => entry.id !== user.id), user]
+}
+
+function mergeUsersFromRegistrations(users: User[], registrations: Registration[]) {
+  const usersById = new Map(users.map((user) => [user.id, user]))
+  registrations.forEach((registration) => {
+    if (registration.userId && (registration.userName || registration.userEmail)) {
+      usersById.set(registration.userId, {
+        id: registration.userId,
+        name: registration.userName || registration.userEmail || "Unknown",
+        email: registration.userEmail || "",
+        role: "student",
+      })
+    }
+  })
+  return Array.from(usersById.values())
 }
 
 async function toAuthError(response: Response, fallback: string) {
