@@ -1,5 +1,6 @@
+import Link from "next/link"
 import { ArrowRight, Bell, CheckCircle2, Clock, Users } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 
 export function Hero() {
   return (
@@ -23,13 +24,13 @@ export function Hero() {
           </p>
 
           <div className="flex flex-col gap-3 sm:flex-row">
-            <Button size="lg" className="gap-2">
+            <Link href="/login" className={buttonVariants({ size: "lg", className: "gap-2" })}>
               Create an event
               <ArrowRight className="size-4" />
-            </Button>
-            <Button size="lg" variant="outline">
+            </Link>
+            <Link href="/dashboard/browse" className={buttonVariants({ size: "lg", variant: "outline" })}>
               Browse events
-            </Button>
+            </Link>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-sm text-muted-foreground">

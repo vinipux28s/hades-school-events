@@ -1,5 +1,6 @@
+import Link from "next/link"
 import { ArrowRight, CalendarCheck } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 
 export function CtaFooter() {
   return (
@@ -15,17 +16,21 @@ export function CtaFooter() {
               take care of themselves.
             </p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-              <Button size="lg" variant="secondary" className="gap-2">
+              <Link href="/signup" className={buttonVariants({ size: "lg", variant: "secondary", className: "gap-2" })}>
                 Get started free
                 <ArrowRight className="size-4" />
-              </Button>
-              <Button
-                size="lg"
-                variant="outline"
-                className="border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+              </Link>
+              <a
+                href="#faq"
+                className={buttonVariants({
+                  size: "lg",
+                  variant: "outline",
+                  className:
+                    "border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground",
+                })}
               >
                 Talk to us
-              </Button>
+              </a>
             </div>
           </div>
         </div>

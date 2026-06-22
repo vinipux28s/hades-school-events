@@ -1,8 +1,9 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { CalendarCheck, Menu, X } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 
 const navLinks = [
   { label: "Features", href: "#features" },
@@ -18,12 +19,12 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-50 border-b border-border/60 bg-background/80 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-        <a href="#" className="flex items-center gap-2">
+        <Link href="/" className="flex items-center gap-2">
           <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <CalendarCheck className="size-5" />
           </span>
           <span className="text-lg font-semibold tracking-tight">Hades</span>
-        </a>
+        </Link>
 
         <nav className="hidden items-center gap-8 md:flex">
           {navLinks.map((link) => (
@@ -38,10 +39,12 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden items-center gap-3 md:flex">
-          <Button variant="ghost" size="sm">
+          <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
             Log in
-          </Button>
-          <Button size="sm">Get started</Button>
+          </Link>
+          <Link href="/signup" className={buttonVariants({ size: "sm" })}>
+            Get started
+          </Link>
         </div>
 
         <button
@@ -69,10 +72,12 @@ export function SiteHeader() {
               </a>
             ))}
             <div className="mt-2 flex flex-col gap-2">
-              <Button variant="outline" size="sm">
+              <Link href="/login" className={buttonVariants({ variant: "outline", size: "sm" })}>
                 Log in
-              </Button>
-              <Button size="sm">Get started</Button>
+              </Link>
+              <Link href="/signup" className={buttonVariants({ size: "sm" })}>
+                Get started
+              </Link>
             </div>
           </nav>
         </div>
