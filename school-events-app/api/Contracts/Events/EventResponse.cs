@@ -13,11 +13,16 @@ public sealed record EventResponse(
     DateTimeOffset EndsAtUtc,
     string? Location,
     int Capacity,
+    int ConfirmedCount,
+    int WaitlistCount,
     EventStatus Status,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc)
 {
-    public static EventResponse FromEntity(SchoolEvent schoolEvent)
+    public static EventResponse FromEntity(
+        SchoolEvent schoolEvent,
+        int confirmedCount = 0,
+        int waitlistCount = 0)
     {
         return new EventResponse(
             schoolEvent.Id,
@@ -29,6 +34,8 @@ public sealed record EventResponse(
             schoolEvent.EndsAtUtc,
             schoolEvent.Location,
             schoolEvent.Capacity,
+            confirmedCount,
+            waitlistCount,
             schoolEvent.Status,
             schoolEvent.CreatedAtUtc,
             schoolEvent.UpdatedAtUtc);

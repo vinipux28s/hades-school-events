@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using api.Contracts.Events;
+using api.Contracts.Registrations;
 using api.Data;
 using api.Data.Entities;
 using api.Data.Enums;
@@ -8,6 +9,7 @@ using api.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace api.Controllers;
 
@@ -53,7 +55,21 @@ public sealed class EventsController(
         var events = await eventsQuery
             .OrderBy(schoolEvent => schoolEvent.StartsAtUtc)
             .ThenBy(schoolEvent => schoolEvent.Id)
-            .Select(schoolEvent => EventResponse.FromEntity(schoolEvent))
+            .Select(schoolEvent => new EventResponse(
+                schoolEvent.Id,
+                schoolEvent.OrganizerId,
+                schoolEvent.Title,
+                schoolEvent.Description,
+                schoolEvent.Category,
+                schoolEvent.StartsAtUtc,
+                schoolEvent.EndsAtUtc,
+                schoolEvent.Location,
+                schoolEvent.Capacity,
+                schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Confirmed),
+                schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Waitlisted),
+                schoolEvent.Status,
+                schoolEvent.CreatedAtUtc,
+                schoolEvent.UpdatedAtUtc))
             .ToListAsync(cancellationToken);
 
         return Ok(events);
@@ -73,7 +89,14 @@ public sealed class EventsController(
             return NotFound();
         }
 
-        return Ok(EventResponse.FromEntity(schoolEvent));
+        var confirmedCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == id && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+        var waitlistCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == id && booking.Status == BookingStatus.Waitlisted,
+            cancellationToken);
+
+        return Ok(EventResponse.FromEntity(schoolEvent, confirmedCount, waitlistCount));
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
@@ -106,6 +129,200 @@ public sealed class EventsController(
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return CreatedAtAction(nameof(GetEvent), new { id = schoolEvent.Id }, EventResponse.FromEntity(schoolEvent));
+    }
+
+    [Authorize]
+    [HttpPost("{id:guid}/registrations")]
+    [HttpPost("{id:guid}/bookings")]
+    [ProducesResponseType<RegistrationResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<RegistrationResponse>> BookSpot(Guid id, CancellationToken cancellationToken)
+    {
+        var userId = GetAuthenticatedUserId();
+        var schoolEvent = await _dbContext.Events.FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        if (schoolEvent is null)
+        {
+            return NotFound();
+        }
+
+        if (schoolEvent.Status != EventStatus.Published)
+        {
+            return Conflict(CreateProblemDetails("Only published events can be booked."));
+        }
+
+        var hasActiveBooking = await _dbContext.Bookings.AnyAsync(
+            booking => booking.EventId == id
+                && booking.UserId == userId
+                && (booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.Waitlisted),
+            cancellationToken);
+
+        if (hasActiveBooking)
+        {
+            return Conflict(CreateProblemDetails("You already have an active booking for this event."));
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var confirmedCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == id && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+        var waitlistCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == id && booking.Status == BookingStatus.Waitlisted,
+            cancellationToken);
+
+        var booking = new Booking
+        {
+            Id = Guid.NewGuid(),
+            EventId = schoolEvent.Id,
+            UserId = userId,
+            Status = confirmedCount < schoolEvent.Capacity ? BookingStatus.Confirmed : BookingStatus.Waitlisted,
+            CreatedAtUtc = now,
+            ConfirmedAtUtc = confirmedCount < schoolEvent.Capacity ? now : null
+        };
+
+        _dbContext.Bookings.Add(booking);
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (TryMapBookingConflict(exception, out var detail))
+        {
+            if (detail != "This event is already at full capacity.")
+            {
+                return Conflict(CreateProblemDetails(detail));
+            }
+
+            _dbContext.Entry(booking).State = EntityState.Detached;
+
+            var waitlistedBooking = new Booking
+            {
+                Id = Guid.NewGuid(),
+                EventId = schoolEvent.Id,
+                UserId = userId,
+                Status = BookingStatus.Waitlisted,
+                CreatedAtUtc = now
+            };
+
+            _dbContext.Bookings.Add(waitlistedBooking);
+
+            try
+            {
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException retryException) when (TryMapBookingConflict(retryException, out var retryDetail))
+            {
+                return Conflict(CreateProblemDetails(retryDetail));
+            }
+
+            return StatusCode(
+                StatusCodes.Status201Created,
+                RegistrationResponse.FromEntity(waitlistedBooking, waitlistCount + 1));
+        }
+
+        return StatusCode(
+            StatusCodes.Status201Created,
+            RegistrationResponse.FromEntity(
+                booking,
+                booking.Status == BookingStatus.Waitlisted ? waitlistCount + 1 : null));
+    }
+
+    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [HttpGet("{id:guid}/registrations")]
+    [ProducesResponseType<IReadOnlyCollection<OrganizerRegistrationResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyCollection<OrganizerRegistrationResponse>>> GetConfirmedRegistrations(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var schoolEvent = await _dbContext.Events
+            .AsNoTracking()
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+
+        if (schoolEvent is null)
+        {
+            return NotFound();
+        }
+
+        if (!CanManageEvent(schoolEvent))
+        {
+            return Forbid();
+        }
+
+        var registrations = await _dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.EventId == id && booking.Status == BookingStatus.Confirmed)
+            .OrderBy(booking => booking.CreatedAtUtc)
+            .ThenBy(booking => booking.Id)
+            .Select(booking => new OrganizerRegistrationResponse(
+                booking.Id,
+                booking.UserId,
+                booking.User.DisplayName,
+                booking.User.Email,
+                booking.CreatedAtUtc,
+                booking.Status,
+                null))
+            .ToListAsync(cancellationToken);
+
+        return Ok(registrations);
+    }
+
+    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [HttpGet("{id:guid}/waitlist")]
+    [ProducesResponseType<IReadOnlyCollection<OrganizerRegistrationResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyCollection<OrganizerRegistrationResponse>>> GetWaitlist(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var schoolEvent = await _dbContext.Events
+            .AsNoTracking()
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+
+        if (schoolEvent is null)
+        {
+            return NotFound();
+        }
+
+        if (!CanManageEvent(schoolEvent))
+        {
+            return Forbid();
+        }
+
+        var waitlistEntries = await _dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.EventId == id && booking.Status == BookingStatus.Waitlisted)
+            .OrderBy(booking => booking.CreatedAtUtc)
+            .ThenBy(booking => booking.Id)
+            .Select(booking => new
+            {
+                booking.Id,
+                booking.UserId,
+                Name = booking.User.DisplayName,
+                booking.User.Email,
+                booking.CreatedAtUtc,
+                booking.Status
+            })
+            .ToListAsync(cancellationToken);
+
+        var waitlist = waitlistEntries
+            .Select((booking, index) => new OrganizerRegistrationResponse(
+                booking.Id,
+                booking.UserId,
+                booking.Name,
+                booking.Email,
+                booking.CreatedAtUtc,
+                booking.Status,
+                index + 1))
+            .ToList();
+
+        return Ok(waitlist);
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
@@ -176,5 +393,41 @@ public sealed class EventsController(
     private static string? NormalizeOptionalValue(string? value)
     {
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    private bool CanManageEvent(SchoolEvent schoolEvent)
+    {
+        return User.IsInRole(RoleNames.SuperAdmin) || schoolEvent.OrganizerId == GetAuthenticatedUserId();
+    }
+
+    private static bool TryMapBookingConflict(DbUpdateException exception, out string detail)
+    {
+        if (exception.InnerException is PostgresException postgresException)
+        {
+            if (postgresException.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                detail = "You already have an active booking for this event.";
+                return true;
+            }
+
+            if (postgresException.SqlState == PostgresErrorCodes.RaiseException)
+            {
+                detail = "This event is already at full capacity.";
+                return true;
+            }
+        }
+
+        detail = string.Empty;
+        return false;
+    }
+
+    private ProblemDetails CreateProblemDetails(string detail)
+    {
+        return new ProblemDetails
+        {
+            Status = StatusCodes.Status409Conflict,
+            Title = "Booking conflict",
+            Detail = detail
+        };
     }
 }
