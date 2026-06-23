@@ -15,6 +15,14 @@ public sealed class SchoolEventsDbContext(DbContextOptions<SchoolEventsDbContext
 
     public DbSet<Booking> Bookings => Set<Booking>();
 
+    public DbSet<NotificationJob> NotificationJobs => Set<NotificationJob>();
+
+    public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
+
+    public DbSet<NotificationDeliveryLog> NotificationDeliveryLogs => Set<NotificationDeliveryLog>();
+
+    public DbSet<NotificationInboxMessage> NotificationInboxMessages => Set<NotificationInboxMessage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasPostgresExtension("citext");
