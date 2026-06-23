@@ -150,11 +150,12 @@ public sealed class NotificationsController(
         await FlushUnreadMessagesAsync(userId, cancellationToken);
 
         var pendingInboxSignals = Channel.CreateUnbounded<bool>();
+        var pendingEventCounters = Channel.CreateUnbounded<string>();
         using var heartbeatTimer = new PeriodicTimer(HeartbeatInterval);
 
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
-        await using (var command = new NpgsqlCommand("LISTEN notification_inbox_inserted;", connection))
+        await using (var command = new NpgsqlCommand("LISTEN notification_inbox_inserted; LISTEN event_counters_updated;", connection))
         {
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -164,6 +165,10 @@ public sealed class NotificationsController(
             if (args.Channel == "notification_inbox_inserted" && args.Payload == userId.ToString())
             {
                 pendingInboxSignals.Writer.TryWrite(true);
+            }
+            else if (args.Channel == "event_counters_updated")
+            {
+                pendingEventCounters.Writer.TryWrite(args.Payload ?? string.Empty);
             }
         };
 
@@ -175,13 +180,30 @@ public sealed class NotificationsController(
             {
                 var heartbeatTask = heartbeatTimer.WaitForNextTickAsync(cancellationToken).AsTask();
                 var inboxSignalTask = pendingInboxSignals.Reader.ReadAsync(cancellationToken).AsTask();
-                var completedTask = await Task.WhenAny(heartbeatTask, inboxSignalTask);
+                var eventCountersTask = pendingEventCounters.Reader.ReadAsync(cancellationToken).AsTask();
+                var completedTask = await Task.WhenAny(heartbeatTask, inboxSignalTask, eventCountersTask);
 
                 if (completedTask == inboxSignalTask)
                 {
                     await inboxSignalTask;
                     _logger.LogDebug("SSE: database signalled new inbox messages for user {UserId}", userId);
                     await FlushUnreadMessagesAsync(userId, cancellationToken);
+                    continue;
+                }
+
+                if (completedTask == eventCountersTask)
+                {
+                    var payload = await eventCountersTask;
+                    try
+                    {
+                        var doc = JsonSerializer.Deserialize<JsonElement>(payload);
+                        _logger.LogDebug("SSE: broadcasting event_counters_updated payload for user {UserId}", userId);
+                        await WriteEventAsync("event_counters_updated", doc, cancellationToken);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to parse event_counters_updated payload: {Payload}", payload);
+                    }
                     continue;
                 }
 

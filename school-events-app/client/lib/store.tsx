@@ -116,6 +116,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const currentUser = useMemo(() => userFromAuth(auth), [auth])
 
+  const recentLocalBookingIdsRef = useRef<Set<string>>(new Set())
+
   const navigate = useCallback((nextRoute: string) => {
     if (typeof window !== "undefined" && `${window.location.pathname}${window.location.search}` !== nextRoute) {
       window.history.pushState({}, "", nextRoute)
@@ -376,13 +378,42 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         notifications: mergeNotifications(current.notifications, [notification]),
       }))
 
+      const bookingId = (notification.payload && ((notification.payload as any).bookingId || ((notification.payload as any).data && (notification.payload as any).data.bookingId))) as string | undefined
+
       if (notification.type === "UserRoleDemoted") {
         toast.info(notification.subject)
         expireSession()
         return
       }
 
+      // suppress toast if we just created this booking locally
+      if (bookingId && recentLocalBookingIdsRef.current.has(bookingId)) {
+        // remove after a short window to avoid future suppression
+        setTimeout(() => recentLocalBookingIdsRef.current.delete(bookingId), 10000)
+        return
+      }
+
       toast(notification.subject, { description: notification.body })
+    })
+    stream.addEventListener("event_counters_updated", (event) => {
+      try {
+        const payload = JSON.parse(event.data) as { eventId: string; confirmedCount?: number; waitlistCount?: number }
+        if (!payload || !payload.eventId) return
+        setState((current) => ({
+          ...current,
+          events: current.events.map((e) =>
+            e.id === payload.eventId
+              ? {
+                  ...e,
+                  confirmedCount: typeof payload.confirmedCount === "number" ? payload.confirmedCount : e.confirmedCount,
+                  waitlistCount: typeof payload.waitlistCount === "number" ? payload.waitlistCount : e.waitlistCount,
+                }
+              : e,
+          ),
+        }))
+      } catch (err) {
+        console.debug("Failed to apply event_counters_updated", err)
+      }
     })
     stream.onerror = (err) => {
       console.debug("SSE error", err)
@@ -620,6 +651,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return withSessionHandling(async () => {
         const registration = await registerForEventRequest(auth, eventId)
         mergeRegistrations([registration])
+        // Track recent local bookings to suppress duplicate SSE toasts
+        if (registration?.id) {
+          recentLocalBookingIdsRef.current.add(registration.id)
+          setTimeout(() => recentLocalBookingIdsRef.current.delete(registration.id), 10000)
+        }
         await refreshEvents()
         return registration
       })
@@ -769,7 +805,48 @@ function mergeUsersFromRegistrations(users: User[], registrations: Registration[
 
 function mergeNotifications(existing: NotificationMessage[], incoming: NotificationMessage[]) {
   const byId = new Map(existing.map((notification) => [notification.id, notification]))
-  incoming.forEach((notification) => byId.set(notification.id, notification))
+
+  // build secondary indices for deduplication
+  const byJobId = new Map<string, NotificationMessage>()
+  const byBookingId = new Map<string, NotificationMessage>()
+  for (const n of existing) {
+    if (n.jobId) byJobId.set(n.jobId, n)
+    const bid = (n.payload && ((n.payload as any).bookingId || ((n.payload as any).data && (n.payload as any).data.bookingId))) as string | undefined
+    if (bid) byBookingId.set(bid, n)
+  }
+
+  for (const incomingItem of incoming) {
+    if (byId.has(incomingItem.id)) {
+      const existingItem = byId.get(incomingItem.id)!
+      byId.set(incomingItem.id, { ...existingItem, ...incomingItem, readAt: existingItem.readAt || incomingItem.readAt })
+      continue
+    }
+
+    // dedupe by jobId
+    if (incomingItem.jobId && byJobId.has(incomingItem.jobId)) {
+      const existingItem = byJobId.get(incomingItem.jobId)!
+      byId.delete(existingItem.id)
+      byId.set(incomingItem.id, { ...existingItem, ...incomingItem, readAt: existingItem.readAt || incomingItem.readAt })
+      byJobId.set(incomingItem.jobId, incomingItem)
+      const bid = (incomingItem.payload && ((incomingItem.payload as any).bookingId || ((incomingItem.payload as any).data && (incomingItem.payload as any).data.bookingId))) as string | undefined
+      if (bid) byBookingId.set(bid, incomingItem)
+      continue
+    }
+
+    // dedupe by bookingId
+    const incomingBookingId = (incomingItem.payload && ((incomingItem.payload as any).bookingId || ((incomingItem.payload as any).data && (incomingItem.payload as any).data.bookingId))) as string | undefined
+    if (incomingBookingId && byBookingId.has(incomingBookingId)) {
+      const existingItem = byBookingId.get(incomingBookingId)!
+      byId.delete(existingItem.id)
+      byId.set(incomingItem.id, { ...existingItem, ...incomingItem, readAt: existingItem.readAt || incomingItem.readAt })
+      if (incomingItem.jobId) byJobId.set(incomingItem.jobId, incomingItem)
+      byBookingId.set(incomingBookingId, incomingItem)
+      continue
+    }
+
+    byId.set(incomingItem.id, incomingItem)
+  }
+
   return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
