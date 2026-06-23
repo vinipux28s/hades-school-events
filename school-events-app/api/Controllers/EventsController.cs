@@ -387,6 +387,68 @@ public sealed class EventsController(
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [HttpPost("{id:guid}/publish")]
+    [ProducesResponseType<EventResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<EventResponse>> PublishEvent(Guid id, CancellationToken cancellationToken)
+    {
+        var schoolEvent = await _dbContext.Events.FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        if (schoolEvent is null)
+        {
+            return NotFound();
+        }
+
+        var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole))
+        {
+            return Forbid();
+        }
+
+        if (schoolEvent.Status != EventStatus.Published)
+        {
+            schoolEvent.Status = EventStatus.Published;
+            schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await EnqueueEventLifecycleNotificationAsync(schoolEvent, NotificationJobType.EventPublished, cancellationToken);
+        }
+
+        return Ok(EventResponse.FromEntity(schoolEvent));
+    }
+
+    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [HttpPost("{id:guid}/cancel")]
+    [ProducesResponseType<EventResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<EventResponse>> CancelEvent(Guid id, CancellationToken cancellationToken)
+    {
+        var schoolEvent = await _dbContext.Events.FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        if (schoolEvent is null)
+        {
+            return NotFound();
+        }
+
+        var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole))
+        {
+            return Forbid();
+        }
+
+        if (schoolEvent.Status != EventStatus.Cancelled)
+        {
+            schoolEvent.Status = EventStatus.Cancelled;
+            schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await EnqueueEventLifecycleNotificationAsync(schoolEvent, NotificationJobType.EventCancelled, cancellationToken);
+        }
+
+        return Ok(EventResponse.FromEntity(schoolEvent));
+    }
+
+    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -496,6 +558,31 @@ public sealed class EventsController(
                     startsAtUtc = schoolEvent.StartsAtUtc,
                     location = schoolEvent.Location,
                     waitlistPosition
+                }),
+            cancellationToken);
+    }
+
+    private async Task EnqueueEventLifecycleNotificationAsync(
+        SchoolEvent schoolEvent,
+        NotificationJobType type,
+        CancellationToken cancellationToken)
+    {
+        var isCancelled = type == NotificationJobType.EventCancelled;
+        await _notificationOutbox.EnqueueAsync(
+            new OutboxNotificationRequest(
+                type,
+                isCancelled ? $"{schoolEvent.Title} was cancelled" : $"{schoolEvent.Title} was published",
+                isCancelled
+                    ? $"{schoolEvent.Title} has been cancelled by the organizer."
+                    : $"{schoolEvent.Title} is now open for registration.",
+                $"event:{schoolEvent.Id}:{type}",
+                schoolEvent.OrganizerId,
+                schoolEvent.Id,
+                Payload: new
+                {
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    location = schoolEvent.Location
                 }),
             cancellationToken);
     }
