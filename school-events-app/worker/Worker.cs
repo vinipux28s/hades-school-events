@@ -191,6 +191,48 @@ public sealed class Worker(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        // Publish lightweight event counters update for dashboards to consume via SSE
+        try
+        {
+            if (job.EventId.HasValue && (job.Type == NotificationJobType.RegistrationConfirmed
+                || job.Type == NotificationJobType.RegistrationWaitlisted
+                || job.Type == NotificationJobType.WaitlistPromoted
+                || job.Type == NotificationJobType.RegistrationCancelled
+                || job.Type == NotificationJobType.WaitlistPositionChanged))
+            {
+                var confirmedCount = await dbContext.Bookings.CountAsync(
+                    b => b.EventId == job.EventId && b.Status == BookingStatus.Confirmed,
+                    cancellationToken);
+                var waitlistCount = await dbContext.Bookings.CountAsync(
+                    b => b.EventId == job.EventId && b.Status == BookingStatus.Waitlisted,
+                    cancellationToken);
+
+                var payload = JsonSerializer.Serialize(new
+                {
+                    eventId = job.EventId.Value,
+                    confirmedCount,
+                    waitlistCount
+                });
+
+                try
+                {
+                    await using var conn = new NpgsqlConnection(_connectionString);
+                    await conn.OpenAsync(cancellationToken);
+                    await using var cmd = conn.CreateCommand();
+                    cmd.CommandText = "SELECT pg_notify('event_counters_updated', @payload);";
+                    cmd.Parameters.AddWithValue("payload", payload);
+                    await cmd.ExecuteNonQueryAsync(cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to notify event_counters_updated for event {EventId}", job.EventId);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to build event counters payload for job {JobId}", job.Id);
+        }
     }
 
     private async Task ProcessPendingOutboxJobsAsync(CancellationToken cancellationToken)
@@ -505,6 +547,7 @@ public sealed class Worker(
                 catch (Exception ex)
                 {
                     logger.LogError(ex, "Failed to send email for job {JobId} to user {UserId}", job.Id, userId);
+                    // continue delivery path but surface error to job processor
                     throw;
                 }
             }
@@ -546,7 +589,8 @@ public sealed class Worker(
             or NotificationJobType.OrganizerStatsDigest
             or NotificationJobType.OrganizerMilestone
             or NotificationJobType.EventReminder
-            or NotificationJobType.EventCancelled;
+            or NotificationJobType.EventCancelled
+            or NotificationJobType.UserRegistered;
     }
 
     private static Task<bool> HasDeliveryLogAsync(
