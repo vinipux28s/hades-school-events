@@ -16,6 +16,7 @@ public sealed class Worker(
 {
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ReminderInterval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan OrganizerStatsInterval = TimeSpan.FromHours(1);
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string? _connectionString = configuration.GetConnectionString("DefaultConnection");
     private readonly SemaphoreSlim _processLock = new(1, 1);
@@ -32,7 +33,8 @@ public sealed class Worker(
         await Task.WhenAll(
             ListenForOutboxNotificationsAsync(stoppingToken),
             RunPendingJobSweepAsync(stoppingToken),
-            RunReminderSweepAsync(stoppingToken));
+            RunReminderSweepAsync(stoppingToken),
+            RunOrganizerStatsSweepAsync(stoppingToken));
     }
 
     private async Task ListenForOutboxNotificationsAsync(CancellationToken stoppingToken)
@@ -229,6 +231,11 @@ public sealed class Worker(
             job.ProcessedAtUtc = timeProvider.GetUtcNow();
             job.UpdatedAtUtc = job.ProcessedAtUtc.Value;
             job.LastError = null;
+
+            if (job.Type == NotificationJobType.RegistrationConfirmed && job.EventId.HasValue)
+            {
+                await EnqueueOrganizerRegistrationAlertAsync(dbContext, job, cancellationToken);
+            }
         }
         catch (Exception exception)
         {
@@ -242,6 +249,172 @@ public sealed class Worker(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task RunOrganizerStatsSweepAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await EnqueueOrganizerStatsDigestsAsync(stoppingToken);
+            await Task.Delay(OrganizerStatsInterval, stoppingToken);
+        }
+    }
+
+    private async Task EnqueueOrganizerRegistrationAlertAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob sourceJob,
+        CancellationToken cancellationToken)
+    {
+        var schoolEvent = await dbContext.Events
+            .AsNoTracking()
+            .Where(currentEvent => currentEvent.Id == sourceJob.EventId)
+            .Select(currentEvent => new
+            {
+                currentEvent.Id,
+                currentEvent.Title,
+                currentEvent.OrganizerId
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (schoolEvent is null)
+        {
+            return;
+        }
+
+        var preference = await GetOrCreatePreferenceAsync(dbContext, schoolEvent.OrganizerId, cancellationToken);
+        var confirmedCount = await dbContext.Bookings.CountAsync(
+            booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+
+        var shouldNotify = preference.OrganizerStatsFrequency switch
+        {
+            OrganizerStatsFrequency.Instant => true,
+            OrganizerStatsFrequency.Batch10 => confirmedCount > 0 && confirmedCount % 10 == 0,
+            OrganizerStatsFrequency.Batch100 => confirmedCount > 0 && confirmedCount % 100 == 0,
+            _ => false
+        };
+
+        if (!shouldNotify)
+        {
+            return;
+        }
+
+        var idempotencyKey = preference.OrganizerStatsFrequency == OrganizerStatsFrequency.Instant
+            ? $"organizer:{schoolEvent.Id}:registration:{sourceJob.BookingId}"
+            : $"organizer:{schoolEvent.Id}:milestone:{confirmedCount}";
+
+        var exists = await dbContext.NotificationJobs.AnyAsync(
+            job => job.IdempotencyKey == idempotencyKey,
+            cancellationToken);
+
+        if (exists)
+        {
+            return;
+        }
+
+        var type = preference.OrganizerStatsFrequency == OrganizerStatsFrequency.Instant
+            ? NotificationJobType.OrganizerStatsDigest
+            : NotificationJobType.OrganizerMilestone;
+
+        dbContext.NotificationJobs.Add(CreateOrganizerJob(
+            type,
+            schoolEvent.OrganizerId,
+            schoolEvent.Id,
+            idempotencyKey,
+            $"{schoolEvent.Title} has {confirmedCount} confirmed registrations",
+            $"Registration total for {schoolEvent.Title}: {confirmedCount}.",
+            new
+            {
+                eventTitle = schoolEvent.Title,
+                confirmedCount,
+                frequency = preference.OrganizerStatsFrequency.ToString()
+            }));
+    }
+
+    private async Task EnqueueOrganizerStatsDigestsAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<SchoolEventsDbContext>();
+        var now = timeProvider.GetUtcNow();
+        var dueBeforeUtc = now.AddHours(-2);
+        var duePreferences = await dbContext.UserNotificationPreferences
+            .Where(preference => preference.OrganizerStatsFrequency == OrganizerStatsFrequency.Hourly2
+                && preference.LastStatsSentAtUtc <= dueBeforeUtc)
+            .ToListAsync(cancellationToken);
+
+        foreach (var preference in duePreferences)
+        {
+            var newRegistrationCount = await dbContext.Bookings.CountAsync(
+                booking => booking.Status == BookingStatus.Confirmed
+                    && booking.CreatedAtUtc > preference.LastStatsSentAtUtc
+                    && booking.CreatedAtUtc <= now
+                    && booking.Event.OrganizerId == preference.UserId,
+                cancellationToken);
+
+            if (newRegistrationCount > 0)
+            {
+                var idempotencyKey = $"organizer:{preference.UserId}:digest:{now.ToUnixTimeSeconds() / 7200}";
+                var exists = await dbContext.NotificationJobs.AnyAsync(
+                    job => job.IdempotencyKey == idempotencyKey,
+                    cancellationToken);
+
+                if (!exists)
+                {
+                    dbContext.NotificationJobs.Add(CreateOrganizerJob(
+                        NotificationJobType.OrganizerStatsDigest,
+                        preference.UserId,
+                        null,
+                        idempotencyKey,
+                        "Registration digest",
+                        $"{newRegistrationCount} new confirmed registrations arrived in the last 2 hours.",
+                        new
+                        {
+                            newRegistrationCount,
+                            windowStartedAtUtc = preference.LastStatsSentAtUtc,
+                            windowEndedAtUtc = now
+                        }));
+                }
+            }
+
+            preference.LastStatsSentAtUtc = now;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private NotificationJob CreateOrganizerJob(
+        NotificationJobType type,
+        Guid organizerId,
+        Guid? eventId,
+        string idempotencyKey,
+        string subject,
+        string body,
+        object payload)
+    {
+        var now = timeProvider.GetUtcNow();
+        return new NotificationJob
+        {
+            Id = Guid.NewGuid(),
+            Type = type,
+            UserId = organizerId,
+            EventId = eventId,
+            Subject = subject,
+            Body = body,
+            IdempotencyKey = idempotencyKey,
+            PayloadJson = JsonSerializer.Serialize(
+                new
+                {
+                    type = type.ToString(),
+                    icon = NotificationMetadata.IconFor(type),
+                    userId = organizerId,
+                    eventId,
+                    data = payload
+                },
+                PayloadJsonOptions),
+            ProcessAfterUtc = now,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
     }
 
     private async Task FanOutEventCancellationAsync(
