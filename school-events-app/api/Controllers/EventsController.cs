@@ -7,6 +7,7 @@ using api.Data.Entities;
 using api.Data.Enums;
 using api.Security;
 using api.Services.Auth;
+using api.Services.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -19,10 +20,12 @@ namespace api.Controllers;
 public sealed class EventsController(
     SchoolEventsDbContext dbContext,
     IUserRoleCache userRoleCache,
+    INotificationOutbox notificationOutbox,
     TimeProvider timeProvider) : ControllerBase
 {
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly IUserRoleCache _userRoleCache = userRoleCache;
+    private readonly INotificationOutbox _notificationOutbox = notificationOutbox;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     [HttpGet]
@@ -227,10 +230,18 @@ public sealed class EventsController(
                 return Conflict(CreateProblemDetails(retryDetail));
             }
 
+            await EnqueueRegistrationNotificationAsync(waitlistedBooking, schoolEvent, waitlistCount + 1, cancellationToken);
+
             return StatusCode(
                 StatusCodes.Status201Created,
                 RegistrationResponse.FromEntity(waitlistedBooking, waitlistCount + 1));
         }
+
+        await EnqueueRegistrationNotificationAsync(
+            booking,
+            schoolEvent,
+            booking.Status == BookingStatus.Waitlisted ? waitlistCount + 1 : null,
+            cancellationToken);
 
         return StatusCode(
             StatusCodes.Status201Created,
@@ -459,5 +470,33 @@ public sealed class EventsController(
             Title = "Booking conflict",
             Detail = detail
         };
+    }
+
+    private async Task EnqueueRegistrationNotificationAsync(
+        Booking booking,
+        SchoolEvent schoolEvent,
+        int? waitlistPosition,
+        CancellationToken cancellationToken)
+    {
+        var isWaitlisted = booking.Status == BookingStatus.Waitlisted;
+        await _notificationOutbox.EnqueueAsync(
+            new OutboxNotificationRequest(
+                isWaitlisted ? NotificationJobType.RegistrationWaitlisted : NotificationJobType.RegistrationConfirmed,
+                isWaitlisted ? $"Waitlisted for {schoolEvent.Title}" : $"Registration confirmed for {schoolEvent.Title}",
+                isWaitlisted
+                    ? $"You are #{waitlistPosition} on the waitlist for {schoolEvent.Title}."
+                    : $"You have a confirmed spot for {schoolEvent.Title}.",
+                $"booking:{booking.Id}:{booking.Status}",
+                booking.UserId,
+                schoolEvent.Id,
+                booking.Id,
+                new
+                {
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    location = schoolEvent.Location,
+                    waitlistPosition
+                }),
+            cancellationToken);
     }
 }
