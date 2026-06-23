@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Threading.Channels;
 using api.Contracts.Notifications;
 using api.Data;
 using api.Data.Entities;
@@ -8,6 +9,7 @@ using api.Data.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace api.Controllers;
 
@@ -16,13 +18,14 @@ namespace api.Controllers;
 [Route("api/notifications")]
 public sealed class NotificationsController(
     SchoolEventsDbContext dbContext,
+    IConfiguration configuration,
     TimeProvider timeProvider) : ControllerBase
 {
     private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly TimeSpan InboxSweepInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(180);
 
     private readonly SchoolEventsDbContext _dbContext = dbContext;
+    private readonly string? _connectionString = configuration.GetConnectionString("DefaultConnection");
     private readonly TimeProvider _timeProvider = timeProvider;
 
     [HttpGet("preferences")]
@@ -110,26 +113,88 @@ public sealed class NotificationsController(
     public async Task Stream(CancellationToken cancellationToken)
     {
         var userId = GetAuthenticatedUserId();
+        if (string.IsNullOrWhiteSpace(_connectionString))
+        {
+            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+
         Response.Headers.CacheControl = "no-cache";
         Response.Headers.Connection = "keep-alive";
         Response.Headers.Append("X-Accel-Buffering", "no");
         Response.ContentType = "text/event-stream";
 
         await WriteEventAsync("connected", new { connectedAtUtc = _timeProvider.GetUtcNow() }, cancellationToken);
+        await FlushUnreadMessagesAsync(userId, cancellationToken);
 
-        var nextHeartbeatAt = _timeProvider.GetUtcNow().Add(HeartbeatInterval);
-        while (!cancellationToken.IsCancellationRequested)
+        var pendingInboxSignals = Channel.CreateUnbounded<bool>();
+        using var heartbeatTimer = new PeriodicTimer(HeartbeatInterval);
+
+        await using var connection = new NpgsqlConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using (var command = new NpgsqlCommand("LISTEN notification_inbox_inserted;", connection))
         {
-            await FlushUnreadMessagesAsync(userId, cancellationToken);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
 
-            var now = _timeProvider.GetUtcNow();
-            if (now >= nextHeartbeatAt)
+        connection.Notification += (_, args) =>
+        {
+            if (args.Channel == "notification_inbox_inserted" && args.Payload == userId.ToString())
             {
-                await WriteEventAsync("ping", new { sentAtUtc = now }, cancellationToken);
-                nextHeartbeatAt = now.Add(HeartbeatInterval);
+                pendingInboxSignals.Writer.TryWrite(true);
             }
+        };
 
-            await Task.Delay(InboxSweepInterval, cancellationToken);
+        var waitForDatabaseSignalsTask = PumpNotificationConnectionAsync(connection, pendingInboxSignals.Writer, cancellationToken);
+
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var heartbeatTask = heartbeatTimer.WaitForNextTickAsync(cancellationToken).AsTask();
+                var inboxSignalTask = pendingInboxSignals.Reader.ReadAsync(cancellationToken).AsTask();
+                var completedTask = await Task.WhenAny(heartbeatTask, inboxSignalTask);
+
+                if (completedTask == inboxSignalTask)
+                {
+                    await inboxSignalTask;
+                    await FlushUnreadMessagesAsync(userId, cancellationToken);
+                    continue;
+                }
+
+                if (!await heartbeatTask)
+                {
+                    break;
+                }
+
+                await WriteEventAsync("ping", new { sentAtUtc = _timeProvider.GetUtcNow() }, cancellationToken);
+            }
+        }
+        finally
+        {
+            pendingInboxSignals.Writer.TryComplete();
+            await waitForDatabaseSignalsTask;
+        }
+    }
+
+    private static async Task PumpNotificationConnectionAsync(
+        NpgsqlConnection connection,
+        ChannelWriter<bool> writer,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await connection.WaitAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            writer.TryComplete();
         }
     }
 

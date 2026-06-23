@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading.Channels;
 using api.Data;
 using api.Data.Entities;
 using api.Data.Enums;
@@ -15,7 +16,7 @@ public sealed class Worker(
     IConfiguration configuration,
     TimeProvider timeProvider) : BackgroundService
 {
-    private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RecoverySweepInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ReminderInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan OrganizerStatsInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan StaleProcessingWindow = TimeSpan.FromMinutes(10);
@@ -23,6 +24,7 @@ public sealed class Worker(
     private readonly string? _connectionString = configuration.GetConnectionString("DefaultConnection");
     private readonly SemaphoreSlim _processLock = new(1, 1);
     private readonly IEmailSender _emailSender = emailSender;
+    private readonly Channel<bool> _pendingJobSignals = Channel.CreateUnbounded<bool>();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -33,9 +35,11 @@ public sealed class Worker(
         }
 
         logger.LogInformation("Notification worker started.");
+        _pendingJobSignals.Writer.TryWrite(true);
         await Task.WhenAll(
             ListenForOutboxNotificationsAsync(stoppingToken),
-            RunPendingJobSweepAsync(stoppingToken),
+            RunPendingJobPumpAsync(stoppingToken),
+            RunRecoverySweepAsync(stoppingToken),
             RunReminderSweepAsync(stoppingToken),
             RunOrganizerStatsSweepAsync(stoppingToken));
     }
@@ -57,7 +61,10 @@ public sealed class Worker(
                 connection.Notification += (_, args) =>
                 {
                     logger.LogDebug("Received database notification {Channel}: {Payload}", args.Channel, args.Payload);
-                    _ = Task.Run(() => ProcessPendingOutboxJobsAsync(stoppingToken), stoppingToken);
+                    if (args.Channel == "notification_job_inserted")
+                    {
+                        _pendingJobSignals.Writer.TryWrite(true);
+                    }
                 };
 
                 while (!stoppingToken.IsCancellationRequested)
@@ -77,12 +84,24 @@ public sealed class Worker(
         }
     }
 
-    private async Task RunPendingJobSweepAsync(CancellationToken stoppingToken)
+    private async Task RunPendingJobPumpAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
+            await _pendingJobSignals.Reader.ReadAsync(stoppingToken);
             await ProcessPendingOutboxJobsAsync(stoppingToken);
-            await Task.Delay(SweepInterval, stoppingToken);
+            while (_pendingJobSignals.Reader.TryRead(out _))
+            {
+            }
+        }
+    }
+
+    private async Task RunRecoverySweepAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await Task.Delay(RecoverySweepInterval, stoppingToken);
+            _pendingJobSignals.Writer.TryWrite(true);
         }
     }
 
