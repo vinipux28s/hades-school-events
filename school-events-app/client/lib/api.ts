@@ -9,6 +9,8 @@ import type {
   EventStatus,
   Registration,
   RegistrationStatus,
+  NotificationMessage,
+  NotificationPreferences,
   SchoolEvent,
   User,
 } from "@/lib/types"
@@ -270,6 +272,51 @@ export async function fetchOrganizerWaitlist(auth: AuthState, eventId: string) {
   )
 }
 
+export async function fetchNotificationInbox(auth: AuthState, includeRead = true) {
+  const response = await fetch(`${apiBaseUrl}/api/notifications/inbox?includeRead=${includeRead ? "true" : "false"}`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load notifications.")
+  }
+
+  return ((await response.json()) as Array<Record<string, unknown>>).map(normalizeNotificationMessage)
+}
+
+export async function fetchNotificationPreferences(auth: AuthState) {
+  const response = await fetch(`${apiBaseUrl}/api/notifications/preferences`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load notification preferences.")
+  }
+
+  return normalizeNotificationPreferences((await response.json()) as Record<string, unknown>)
+}
+
+export async function saveNotificationPreferences(auth: AuthState, preferences: NotificationPreferences) {
+  const response = await fetch(`${apiBaseUrl}/api/notifications/preferences`, {
+    method: "PUT",
+    headers: {
+      ...buildHeaders(auth),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(preferences),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to save notification preferences.")
+  }
+
+  return normalizeNotificationPreferences((await response.json()) as Record<string, unknown>)
+}
+
+export function buildNotificationStreamUrl(token: string) {
+  return `${apiBaseUrl}/api/notifications/stream?access_token=${encodeURIComponent(token)}`
+}
+
 export function normalizeEvent(event: EventApiResponse): SchoolEvent {
   return {
     id: normalizeScalarValue(event.id),
@@ -347,6 +394,33 @@ function normalizeRegistration(
   }
 }
 
+function normalizeNotificationMessage(entry: Record<string, unknown>): NotificationMessage {
+  return {
+    id: normalizeScalarValue(entry.id),
+    jobId: normalizeScalarValue(entry.jobId) || undefined,
+    type: normalizeScalarValue(entry.type) as NotificationMessage["type"],
+    subject: normalizeScalarValue(entry.subject),
+    body: normalizeScalarValue(entry.body),
+    payload: isObjectRecord(entry.payload) ? entry.payload : {},
+    createdAt: normalizeScalarValue(entry.createdAtUtc),
+    readAt: normalizeScalarValue(entry.readAtUtc) || undefined,
+  }
+}
+
+function normalizeNotificationPreferences(entry: Record<string, unknown>): NotificationPreferences {
+  return {
+    emailEnabled: Boolean(entry.emailEnabled),
+    pushEnabled: Boolean(entry.pushEnabled),
+    roleChangeNotifications: Boolean(entry.roleChangeNotifications),
+    reminderHoursBefore: Array.isArray(entry.reminderHoursBefore)
+      ? entry.reminderHoursBefore.map(Number).filter(Number.isFinite)
+      : [24, 2],
+    organizerStatsFrequency:
+      normalizeScalarValue(entry.organizerStatsFrequency) as NotificationPreferences["organizerStatsFrequency"],
+    lastStatsSentAtUtc: normalizeScalarValue(entry.lastStatsSentAtUtc),
+  }
+}
+
 function applyRoleVisibility(events: SchoolEvent[], auth: AuthState) {
   if (!auth.user || auth.user.role === "Student") {
     return events.filter((event) => event.status === "PUBLISHED")
@@ -414,4 +488,8 @@ function normalizeScalarValue(value: unknown) {
     return firstString ?? ""
   }
   return typeof value === "string" ? value : ""
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }

@@ -107,12 +107,50 @@ export interface NotificationLogEntry {
   createdAt: string
 }
 
+export type NotificationType =
+  | "RegistrationConfirmed"
+  | "RegistrationWaitlisted"
+  | "RegistrationCancelled"
+  | "WaitlistPromoted"
+  | "EventPublished"
+  | "EventCancelled"
+  | "EventReminder"
+  | "OrganizerMilestone"
+  | "OrganizerStatsDigest"
+  | "UserRoleDemoted"
+  | "WaitlistPositionChanged"
+
+export type OrganizerStatsFrequency = "Instant" | "Batch10" | "Batch100" | "Hourly2" | "Disabled"
+
+export interface NotificationMessage {
+  id: string
+  jobId?: string
+  type: NotificationType
+  subject: string
+  body: string
+  payload: Record<string, unknown>
+  createdAt: string
+  readAt?: string
+}
+
+export interface NotificationPreferences {
+  emailEnabled: boolean
+  pushEnabled: boolean
+  roleChangeNotifications: boolean
+  reminderHoursBefore: number[]
+  organizerStatsFrequency: OrganizerStatsFrequency
+  lastStatsSentAtUtc: string
+}
+
+export type NotificationConnectionState = "idle" | "connected" | "reconnecting" | "offline"
+
 export interface DBState {
   users: User[]
   events: SchoolEvent[]
   registrations: Registration[]
   jobs: NotificationJob[]
   log: NotificationLogEntry[]
+  notifications: NotificationMessage[]
   seeded: boolean
 }
 

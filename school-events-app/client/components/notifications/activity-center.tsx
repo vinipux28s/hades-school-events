@@ -1,222 +1,253 @@
 "use client"
 
-import { useMemo } from "react"
-import { Activity, Inbox, Mail, RefreshCw } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import type React from "react"
+import { Bell, Check, Mail, Radio, Save, ShieldAlert } from "lucide-react"
 import { useStore } from "@/lib/store"
-import type { JobType, NotificationJob, NotificationLogEntry } from "@/lib/types"
+import type { NotificationPreferences } from "@/lib/types"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { JobStatusBadge } from "@/components/status-badge"
 import { formatTimeAgo } from "@/lib/format"
 
-const TYPE_LABEL: Record<JobType, string> = {
+const TYPE_LABEL: Record<string, string> = {
   RegistrationConfirmed: "Registration confirmed",
-  RegistrationWaitlisted: "Added to waitlist",
+  RegistrationWaitlisted: "Waitlisted",
   RegistrationCancelled: "Registration cancelled",
-  WaitlistPromoted: "Promoted from waitlist",
+  WaitlistPromoted: "Waitlist promoted",
   EventPublished: "Event published",
   EventCancelled: "Event cancelled",
+  EventReminder: "Event reminder",
+  OrganizerMilestone: "Milestone",
+  OrganizerStatsDigest: "Stats digest",
+  UserRoleDemoted: "Security update",
+  WaitlistPositionChanged: "Waitlist position",
 }
 
+const REMINDER_CHOICES = [24, 2, 1]
+
 export function ActivityCenter() {
-  const { state, currentUser } = useStore()
-  const isOrganizer = currentUser?.role === "organizer"
+  const {
+    currentUser,
+    state,
+    notificationStatus,
+    notificationLatencyMs,
+    notificationPreferences,
+    updateNotificationPreferences,
+  } = useStore()
+  const [draft, setDraft] = useState<NotificationPreferences | null>(notificationPreferences)
+  const [saving, setSaving] = useState(false)
+  const isOrganizer = currentUser?.role === "organizer" || currentUser?.role === "superadmin"
 
-  // Scope visibility: organizers see jobs for events they own; students see
-  // only jobs addressed to them (their own notifications).
-  const { jobs, log } = useMemo(() => {
-    if (!currentUser) return { jobs: [] as NotificationJob[], log: [] as NotificationLogEntry[] }
-    const ownsEvent = (eventId: string) =>
-      state.events.find((e) => e.id === eventId)?.organizerId === currentUser.id
+  useEffect(() => setDraft(notificationPreferences), [notificationPreferences])
 
-    const visibleJobs = state.jobs
-      .filter((j) => (isOrganizer ? ownsEvent(j.eventId) : j.userId === currentUser.id))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const notifications = useMemo(() => state.notifications.slice(0, 50), [state.notifications])
 
-    const jobIds = new Set(visibleJobs.map((j) => j.id))
-    const visibleLog = state.log
-      .filter((l) => jobIds.has(l.jobId))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-
-    return { jobs: visibleJobs, log: visibleLog }
-  }, [state, currentUser, isOrganizer])
-
-  const stats = useMemo(() => {
-    return {
-      pending: jobs.filter((j) => j.status === "pending").length,
-      processing: jobs.filter((j) => j.status === "processing").length,
-      sent: jobs.filter((j) => j.status === "sent").length,
-      failed: jobs.filter((j) => j.status === "failed").length,
+  const savePreferences = async () => {
+    if (!draft) return
+    setSaving(true)
+    try {
+      await updateNotificationPreferences(draft)
+    } finally {
+      setSaving(false)
     }
-  }, [jobs])
+  }
 
   if (!currentUser) return null
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
-        <h2 className="text-xl font-semibold tracking-tight">
-          {isOrganizer ? "Notification activity" : "Notifications"}
-        </h2>
-        <p className="text-sm text-muted-foreground text-pretty">
-          {isOrganizer
-            ? "Domain events are enqueued when registrations change, then a background worker delivers them (console log in development). Jobs retry on failure and are idempotent."
-            : "Updates about your registrations. Each message is delivered by the background worker."}
-        </p>
+        <h2 className="text-xl font-semibold tracking-tight">Notifications</h2>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard label="Pending" value={stats.pending} tone="muted" />
-        <StatCard label="Processing" value={stats.processing} tone="info" />
-        <StatCard label="Sent" value={stats.sent} tone="success" />
-        <StatCard label="Failed" value={stats.failed} tone="destructive" />
-      </div>
-
-      <Tabs defaultValue={isOrganizer ? "queue" : "delivered"}>
-        <TabsList>
-          {isOrganizer && (
-            <TabsTrigger value="queue">
-              <Activity data-icon="inline-start" />
-              Job queue
-              {jobs.length > 0 && (
-                <Badge variant="secondary" className="ml-1.5 font-mono">
-                  {jobs.length}
-                </Badge>
-              )}
-            </TabsTrigger>
-          )}
-          <TabsTrigger value="delivered">
-            <Mail data-icon="inline-start" />
-            Delivered
-            {log.length > 0 && (
-              <Badge variant="secondary" className="ml-1.5 font-mono">
-                {log.length}
-              </Badge>
-            )}
-          </TabsTrigger>
-        </TabsList>
-
-        {isOrganizer && (
-          <TabsContent value="queue" className="pt-4">
-            <JobQueue jobs={jobs} />
-          </TabsContent>
+      <div className="grid gap-3 lg:grid-cols-[1fr_1.4fr]">
+        <ConnectionPanel status={notificationStatus} latencyMs={notificationLatencyMs} count={notifications.length} />
+        {draft && (
+          <PreferencesPanel
+            draft={draft}
+            isOrganizer={isOrganizer}
+            saving={saving}
+            onChange={setDraft}
+            onSave={savePreferences}
+          />
         )}
+      </div>
 
-        <TabsContent value="delivered" className="pt-4">
-          <DeliveredLog log={log} />
-        </TabsContent>
-      </Tabs>
+      {notifications.length === 0 ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Bell />
+            </EmptyMedia>
+            <EmptyTitle>No notifications yet</EmptyTitle>
+            <EmptyDescription>Delivered messages will appear here.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {notifications.map((notification) => (
+            <Card key={notification.id}>
+              <CardContent className="flex flex-col gap-2 py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-pretty">{notification.subject}</span>
+                      <Badge variant="outline">{TYPE_LABEL[notification.type] ?? notification.type}</Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground text-pretty">{notification.body}</p>
+                  </div>
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                    {formatTimeAgo(notification.createdAt)}
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
 
-function StatCard({
-  label,
-  value,
-  tone,
+function ConnectionPanel({
+  status,
+  latencyMs,
+  count,
 }: {
-  label: string
-  value: number
-  tone: "muted" | "info" | "success" | "destructive"
+  status: string
+  latencyMs: number | null
+  count: number
 }) {
-  const toneClass = {
-    muted: "text-muted-foreground",
-    info: "text-info",
-    success: "text-success",
-    destructive: "text-destructive",
-  }[tone]
+  const connected = status === "connected"
   return (
     <Card>
-      <CardContent className="flex flex-col gap-0.5 py-4">
-        <span className="text-xs font-mono uppercase tracking-wide text-muted-foreground">{label}</span>
-        <span className={`text-2xl font-semibold tabular-nums ${toneClass}`}>{value}</span>
+      <CardContent className="flex items-center justify-between gap-4 py-4">
+        <div className="flex items-center gap-3">
+          <div className="flex size-9 items-center justify-center rounded-md bg-muted">
+            <Radio className={connected ? "size-4 text-success" : "size-4 text-warning"} />
+          </div>
+          <div className="leading-tight">
+            <p className="text-sm font-medium">Live stream</p>
+            <p className="font-mono text-xs text-muted-foreground">
+              {status}
+              {latencyMs !== null ? ` / ${latencyMs}ms` : ""}
+            </p>
+          </div>
+        </div>
+        <Badge variant="secondary" className="font-mono">
+          {count}
+        </Badge>
       </CardContent>
     </Card>
   )
 }
 
-function JobQueue({ jobs }: { jobs: NotificationJob[] }) {
-  if (jobs.length === 0) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Inbox />
-          </EmptyMedia>
-          <EmptyTitle>Queue is empty</EmptyTitle>
-          <EmptyDescription>
-            Jobs appear here when registrations change. Try publishing an event and registering.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
+function PreferencesPanel({
+  draft,
+  isOrganizer,
+  saving,
+  onChange,
+  onSave,
+}: {
+  draft: NotificationPreferences
+  isOrganizer: boolean
+  saving: boolean
+  onChange: (preferences: NotificationPreferences) => void
+  onSave: () => Promise<void>
+}) {
+  const toggleReminder = (hour: number) => {
+    const nextHours = draft.reminderHoursBefore.includes(hour)
+      ? draft.reminderHoursBefore.filter((entry) => entry !== hour)
+      : [...draft.reminderHoursBefore, hour]
+
+    onChange({ ...draft, reminderHoursBefore: nextHours.length > 0 ? nextHours : [hour] })
   }
+
   return (
-    <div className="flex flex-col gap-2">
-      {jobs.map((job) => (
-        <Card key={job.id}>
-          <CardContent className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{TYPE_LABEL[job.type]}</span>
-                <JobStatusBadge status={job.status} />
-                {job.status === "failed" && job.lastError && (
-                  <span className="text-xs text-destructive">{job.lastError}</span>
-                )}
-              </div>
-              <code className="font-mono text-xs text-muted-foreground">key: {job.idempotencyKey}</code>
-            </div>
-            <div className="flex items-center gap-4 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1 font-mono">
-                <RefreshCw className="size-3" />
-                {job.attempts}/{job.maxAttempts}
-              </span>
-              <span className="font-mono">{formatTimeAgo(job.updatedAt)}</span>
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
+    <Card>
+      <CardContent className="flex flex-col gap-4 py-4">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <ToggleRow
+            icon={<Mail className="size-4" />}
+            label="Email"
+            checked={draft.emailEnabled}
+            onChange={(emailEnabled) => onChange({ ...draft, emailEnabled })}
+          />
+          <ToggleRow
+            icon={<Bell className="size-4" />}
+            label="Push"
+            checked={draft.pushEnabled}
+            onChange={(pushEnabled) => onChange({ ...draft, pushEnabled })}
+          />
+          <ToggleRow
+            icon={<ShieldAlert className="size-4" />}
+            label="Security"
+            checked={draft.roleChangeNotifications}
+            onChange={(roleChangeNotifications) => onChange({ ...draft, roleChangeNotifications })}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {REMINDER_CHOICES.map((hour) => (
+            <Button
+              key={hour}
+              type="button"
+              size="sm"
+              variant={draft.reminderHoursBefore.includes(hour) ? "default" : "outline"}
+              onClick={() => toggleReminder(hour)}
+            >
+              {draft.reminderHoursBefore.includes(hour) && <Check data-icon="inline-start" />}
+              {hour}h
+            </Button>
+          ))}
+          {isOrganizer && (
+            <select
+              className="h-9 rounded-md border bg-background px-3 text-sm"
+              value={draft.organizerStatsFrequency}
+              onChange={(event) =>
+                onChange({
+                  ...draft,
+                  organizerStatsFrequency: event.target.value as NotificationPreferences["organizerStatsFrequency"],
+                })
+              }
+            >
+              <option value="Instant">Instant</option>
+              <option value="Batch10">Batch 10</option>
+              <option value="Batch100">Batch 100</option>
+              <option value="Hourly2">2-hour digest</option>
+              <option value="Disabled">Disabled</option>
+            </select>
+          )}
+          <Button type="button" size="sm" onClick={() => void onSave()} disabled={saving}>
+            <Save data-icon="inline-start" />
+            Save
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
-function DeliveredLog({ log }: { log: NotificationLogEntry[] }) {
-  if (log.length === 0) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Mail />
-          </EmptyMedia>
-          <EmptyTitle>No notifications yet</EmptyTitle>
-          <EmptyDescription>Delivered messages will appear here.</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
-  }
+function ToggleRow({
+  icon,
+  label,
+  checked,
+  onChange,
+}: {
+  icon: React.ReactNode
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
   return (
-    <div className="flex flex-col gap-2">
-      {log.map((entry) => (
-        <Card key={entry.id}>
-          <CardContent className="flex flex-col gap-1.5 py-3">
-            <div className="flex items-start justify-between gap-3">
-              <span className="font-medium text-pretty">{entry.subject}</span>
-              <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                {formatTimeAgo(entry.createdAt)}
-              </span>
-            </div>
-            <p className="text-sm text-muted-foreground text-pretty">{entry.body}</p>
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <Badge variant="outline" className="font-mono text-[0.65rem] uppercase tracking-wide">
-                {entry.channel}
-              </Badge>
-              <code className="font-mono text-xs text-muted-foreground">{entry.recipientEmail}</code>
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
+    <label className="flex h-9 items-center justify-between gap-3 rounded-md border px-3 text-sm">
+      <span className="flex items-center gap-2">
+        {icon}
+        {label}
+      </span>
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    </label>
   )
 }

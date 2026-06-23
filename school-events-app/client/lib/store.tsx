@@ -11,20 +11,25 @@ import {
 } from "react"
 import {
   ApiError,
+  buildNotificationStreamUrl,
   cancelEvent as cancelEventRequest,
   cancelRegistration as cancelRegistrationRequest,
   fetchEvent,
   fetchEvents,
   fetchMyRegistrations,
+  fetchNotificationInbox,
+  fetchNotificationPreferences,
   fetchOrganizerRegistrations,
   fetchOrganizerWaitlist,
   publishEvent as publishEventRequest,
   registerForEvent as registerForEventRequest,
+  saveNotificationPreferences,
   updateProfile as updateProfileRequest,
   updateAdminUserRole,
   upsertEvent,
   userFromAuth,
 } from "@/lib/api"
+import { toast } from "sonner"
 import {
   authStorageKey,
   canManageEvents,
@@ -43,6 +48,9 @@ import type {
   DBState,
   EventFilters,
   EventInput,
+  NotificationConnectionState,
+  NotificationMessage,
+  NotificationPreferences,
   Registration,
   SchoolEvent,
   User,
@@ -59,13 +67,16 @@ const emptyFilters: EventFilters = {
 }
 
 function emptyState(): DBState {
-  return { users: [], events: [], registrations: [], jobs: [], log: [], seeded: true }
+  return { users: [], events: [], registrations: [], jobs: [], log: [], notifications: [], seeded: true }
 }
 
 interface StoreContextValue {
   ready: boolean
   state: DBState
   auth: AuthState
+  notificationStatus: NotificationConnectionState
+  notificationLatencyMs: number | null
+  notificationPreferences: NotificationPreferences | null
   currentUser: User | null
   route: string
   filters: EventFilters
@@ -79,6 +90,7 @@ interface StoreContextValue {
   login: (email: string, password: string) => Promise<User>
   logout: () => void
   updateProfile: (input: { name: string }) => Promise<User>
+  updateNotificationPreferences: (preferences: NotificationPreferences) => Promise<NotificationPreferences>
   setUserRole: (userId: string, role: User["role"]) => Promise<User>
   createEvent: (input: EventInput) => Promise<SchoolEvent>
   updateEvent: (id: string, input: EventInput) => Promise<SchoolEvent>
@@ -97,6 +109,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [route, setRoute] = useState("/")
   const [filters, setFilters] = useState<EventFilters>(emptyFilters)
   const [state, setState] = useState<DBState>(emptyState)
+  const [notificationStatus, setNotificationStatus] = useState<NotificationConnectionState>("idle")
+  const [notificationLatencyMs, setNotificationLatencyMs] = useState<number | null>(null)
+  const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null)
 
   const currentUser = useMemo(() => userFromAuth(auth), [auth])
 
@@ -306,6 +321,77 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       })
   }, [auth, expireSession, mergeRegistrations, ready])
 
+  useEffect(() => {
+    if (!ready || !auth.token) {
+      setNotificationStatus("idle")
+      setNotificationPreferences(null)
+      return
+    }
+
+    fetchNotificationPreferences(auth)
+      .then(setNotificationPreferences)
+      .catch((error) => {
+        if (error instanceof ApiError && error.status === 401) {
+          expireSession()
+        }
+      })
+
+    fetchNotificationInbox(auth, true)
+      .then((notifications) => {
+        setState((current) => ({ ...current, notifications: mergeNotifications(current.notifications, notifications) }))
+      })
+      .catch((error) => {
+        if (error instanceof ApiError && error.status === 401) {
+          expireSession()
+        }
+      })
+  }, [auth, expireSession, ready])
+
+  useEffect(() => {
+    if (!ready || !auth.token) return
+
+    const connectedAt = Date.now()
+    const stream = new EventSource(buildNotificationStreamUrl(auth.token))
+    setNotificationStatus("reconnecting")
+
+    const markConnected = () => {
+      setNotificationStatus("connected")
+      setNotificationLatencyMs(Date.now() - connectedAt)
+    }
+
+    stream.addEventListener("connected", markConnected)
+    stream.addEventListener("ping", (event) => {
+      markConnected()
+      const sentAt = Date.parse((JSON.parse(event.data) as { sentAtUtc?: string }).sentAtUtc || "")
+      if (Number.isFinite(sentAt)) {
+        setNotificationLatencyMs(Math.max(Date.now() - sentAt, 0))
+      }
+    })
+    stream.addEventListener("notification", (event) => {
+      const notification = normalizeStreamNotification(JSON.parse(event.data) as Record<string, unknown>)
+      setState((current) => ({
+        ...current,
+        notifications: mergeNotifications(current.notifications, [notification]),
+      }))
+
+      if (notification.type === "UserRoleDemoted") {
+        toast.info(notification.subject)
+        expireSession()
+        return
+      }
+
+      toast(notification.subject, { description: notification.body })
+    })
+    stream.onerror = () => {
+      setNotificationStatus("reconnecting")
+    }
+
+    return () => {
+      stream.close()
+      setNotificationStatus("offline")
+    }
+  }, [auth.token, expireSession, ready])
+
   const login = useCallback(
     async (email: string, password: string) => {
       const response = await fetch(`${apiBaseUrl}/api/auth/login`, {
@@ -404,6 +490,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       })
     },
     [applyAuthenticatedState, auth, withSessionHandling],
+  )
+
+  const updateNotificationPreferences = useCallback(
+    async (preferences: NotificationPreferences) => {
+      return withSessionHandling(async () => {
+        const saved = await saveNotificationPreferences(auth, preferences)
+        setNotificationPreferences(saved)
+        return saved
+      })
+    },
+    [auth, withSessionHandling],
   )
 
   const setUserRole = useCallback(
@@ -522,6 +619,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     ready,
     state,
     auth,
+    notificationStatus,
+    notificationLatencyMs,
+    notificationPreferences,
     currentUser,
     route,
     filters,
@@ -535,6 +635,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     login,
     logout,
     updateProfile,
+    updateNotificationPreferences,
     setUserRole,
     createEvent,
     updateEvent,
@@ -624,6 +725,29 @@ function mergeUsersFromRegistrations(users: User[], registrations: Registration[
     }
   })
   return Array.from(usersById.values())
+}
+
+function mergeNotifications(existing: NotificationMessage[], incoming: NotificationMessage[]) {
+  const byId = new Map(existing.map((notification) => [notification.id, notification]))
+  incoming.forEach((notification) => byId.set(notification.id, notification))
+  return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+}
+
+function normalizeStreamNotification(entry: Record<string, unknown>): NotificationMessage {
+  return {
+    id: scalar(entry.id),
+    jobId: scalar(entry.jobId) || undefined,
+    type: scalar(entry.type) as NotificationMessage["type"],
+    subject: scalar(entry.subject),
+    body: scalar(entry.body),
+    payload: typeof entry.payload === "object" && entry.payload !== null && !Array.isArray(entry.payload) ? entry.payload as Record<string, unknown> : {},
+    createdAt: scalar(entry.createdAtUtc),
+    readAt: scalar(entry.readAtUtc) || undefined,
+  }
+}
+
+function scalar(value: unknown) {
+  return typeof value === "string" ? value : ""
 }
 
 async function toAuthError(response: Response, fallback: string) {
