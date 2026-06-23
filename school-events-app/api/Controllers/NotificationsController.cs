@@ -19,7 +19,8 @@ namespace api.Controllers;
 public sealed class NotificationsController(
     SchoolEventsDbContext dbContext,
     IConfiguration configuration,
-    TimeProvider timeProvider) : ControllerBase
+    TimeProvider timeProvider,
+    ILogger<NotificationsController> logger) : ControllerBase
 {
     private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(180);
@@ -27,12 +28,20 @@ public sealed class NotificationsController(
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly string? _connectionString = configuration.GetConnectionString("DefaultConnection");
     private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly ILogger<NotificationsController> _logger = logger;
 
     [HttpGet("preferences")]
     [ProducesResponseType<NotificationPreferenceResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<NotificationPreferenceResponse>> GetPreferences(CancellationToken cancellationToken)
     {
-        var preference = await GetOrCreatePreferenceAsync(GetAuthenticatedUserId(), cancellationToken);
+        var userId = GetAuthenticatedUserId();
+        _logger.LogDebug("GetPreferences requested by {UserId}", userId);
+        var preference = await GetOrCreatePreferenceAsync(userId, cancellationToken);
+        if (preference is null)
+        {
+            return Unauthorized();
+        }
+
         return Ok(NotificationPreferenceResponse.FromEntity(preference));
     }
 
@@ -54,7 +63,14 @@ public sealed class NotificationsController(
             return BadRequest("At least one reminder hour from 1 to 168 is required.");
         }
 
-        var preference = await GetOrCreatePreferenceAsync(GetAuthenticatedUserId(), cancellationToken);
+        var userId = GetAuthenticatedUserId();
+        _logger.LogDebug("UpdatePreferences requested by {UserId}: Email={EmailEnabled} Push={PushEnabled} RoleChange={RoleChangeNotifications} ReminderCount={Reminders}", userId, request.EmailEnabled, request.PushEnabled, request.RoleChangeNotifications, request.ReminderHoursBefore?.Length ?? 0);
+        var preference = await GetOrCreatePreferenceAsync(userId, cancellationToken);
+        if (preference is null)
+        {
+            _logger.LogWarning("UpdatePreferences: authenticated user {UserId} not found in DB", userId);
+            return Unauthorized();
+        }
         preference.EmailEnabled = request.EmailEnabled;
         preference.PushEnabled = request.PushEnabled;
         preference.RoleChangeNotifications = request.RoleChangeNotifications;
@@ -62,6 +78,7 @@ public sealed class NotificationsController(
         preference.OrganizerStatsFrequency = request.OrganizerStatsFrequency;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation("Notification preferences updated for {UserId}", userId);
         return Ok(NotificationPreferenceResponse.FromEntity(preference));
     }
 
@@ -95,16 +112,19 @@ public sealed class NotificationsController(
     public async Task<IActionResult> MarkRead(Guid id, CancellationToken cancellationToken)
     {
         var userId = GetAuthenticatedUserId();
+        _logger.LogDebug("MarkRead called for message {MessageId} by {UserId}", id, userId);
         var message = await _dbContext.NotificationInboxMessages
             .FirstOrDefaultAsync(entry => entry.Id == id && entry.UserId == userId, cancellationToken);
 
         if (message is null)
         {
+            _logger.LogWarning("MarkRead: message {MessageId} not found for user {UserId}", id, userId);
             return NotFound();
         }
 
         message.ReadAtUtc ??= _timeProvider.GetUtcNow();
         await _dbContext.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation("Message {MessageId} marked read for user {UserId}", id, userId);
         return NoContent();
     }
 
@@ -113,6 +133,7 @@ public sealed class NotificationsController(
     public async Task Stream(CancellationToken cancellationToken)
     {
         var userId = GetAuthenticatedUserId();
+        _logger.LogInformation("SSE stream opened for user {UserId}", userId);
         if (string.IsNullOrWhiteSpace(_connectionString))
         {
             Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
@@ -125,6 +146,7 @@ public sealed class NotificationsController(
         Response.ContentType = "text/event-stream";
 
         await WriteEventAsync("connected", new { connectedAtUtc = _timeProvider.GetUtcNow() }, cancellationToken);
+        _logger.LogDebug("SSE: flushed unread messages for user {UserId}", userId);
         await FlushUnreadMessagesAsync(userId, cancellationToken);
 
         var pendingInboxSignals = Channel.CreateUnbounded<bool>();
@@ -158,6 +180,7 @@ public sealed class NotificationsController(
                 if (completedTask == inboxSignalTask)
                 {
                     await inboxSignalTask;
+                    _logger.LogDebug("SSE: database signalled new inbox messages for user {UserId}", userId);
                     await FlushUnreadMessagesAsync(userId, cancellationToken);
                     continue;
                 }
@@ -168,12 +191,14 @@ public sealed class NotificationsController(
                 }
 
                 await WriteEventAsync("ping", new { sentAtUtc = _timeProvider.GetUtcNow() }, cancellationToken);
+                _logger.LogDebug("SSE: ping sent to user {UserId}", userId);
             }
         }
         finally
         {
             pendingInboxSignals.Writer.TryComplete();
             await waitForDatabaseSignalsTask;
+            _logger.LogInformation("SSE stream closed for user {UserId}", userId);
         }
     }
 
@@ -200,26 +225,23 @@ public sealed class NotificationsController(
 
     private async Task FlushUnreadMessagesAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var now = _timeProvider.GetUtcNow();
+        // Send unread messages to the connected client but do NOT mark them as read here.
+        // The client will mark messages as read when they are actually viewed in the UI.
         var messages = await _dbContext.NotificationInboxMessages
             .Where(message => message.UserId == userId && message.ReadAtUtc == null)
             .OrderBy(message => message.CreatedAtUtc)
             .Take(100)
             .ToListAsync(cancellationToken);
 
+        _logger.LogDebug("FlushUnreadMessagesAsync: found {Count} unread messages for user {UserId}", messages.Count, userId);
+
         foreach (var message in messages)
         {
             await WriteEventAsync("notification", NotificationMessageResponse.FromEntity(message), cancellationToken);
-            message.ReadAtUtc = now;
-        }
-
-        if (messages.Count > 0)
-        {
-            await _dbContext.SaveChangesAsync(cancellationToken);
         }
     }
 
-    private async Task<UserNotificationPreference> GetOrCreatePreferenceAsync(
+    private async Task<UserNotificationPreference?> GetOrCreatePreferenceAsync(
         Guid userId,
         CancellationToken cancellationToken)
     {
@@ -229,6 +251,13 @@ public sealed class NotificationsController(
         if (preference is not null)
         {
             return preference;
+        }
+
+        // Ensure the user exists before creating a preference row to avoid FK violations.
+        var userExists = await _dbContext.Users.AnyAsync(u => u.Id == userId, cancellationToken);
+        if (!userExists)
+        {
+            return null;
         }
 
         preference = new UserNotificationPreference
@@ -243,6 +272,14 @@ public sealed class NotificationsController(
 
     private async Task WriteEventAsync(string eventName, object payload, CancellationToken cancellationToken)
     {
+        try
+        {
+            _logger.LogDebug("SSE WriteEvent: {Event} payload keys: {Keys}", eventName, string.Join(',', payload.GetType().GetProperties().Select(p => p.Name)));
+        }
+        catch
+        {
+            // ignore logging errors
+        }
         var json = JsonSerializer.Serialize(payload, StreamJsonOptions);
         await Response.WriteAsync($"event: {eventName}\n", cancellationToken);
         await Response.WriteAsync($"data: {json}\n\n", cancellationToken);

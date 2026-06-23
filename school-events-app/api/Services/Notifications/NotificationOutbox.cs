@@ -6,22 +6,25 @@ using Microsoft.EntityFrameworkCore;
 
 namespace api.Services.Notifications;
 
-public sealed class NotificationOutbox(SchoolEventsDbContext dbContext, TimeProvider timeProvider) : INotificationOutbox
+public sealed class NotificationOutbox(SchoolEventsDbContext dbContext, TimeProvider timeProvider, ILogger<NotificationOutbox> logger) : INotificationOutbox
 {
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly ILogger<NotificationOutbox> _logger = logger;
 
     public async Task<NotificationJob> EnqueueAsync(
         OutboxNotificationRequest request,
         CancellationToken cancellationToken)
     {
+        _logger.LogDebug("EnqueueAsync called: Type={Type} IdempotencyKey={Key} UserId={UserId} EventId={EventId} BookingId={BookingId}", request.Type, request.IdempotencyKey, request.UserId, request.EventId, request.BookingId);
         var now = _timeProvider.GetUtcNow();
         var existingJob = await _dbContext.NotificationJobs
             .FirstOrDefaultAsync(job => job.IdempotencyKey == request.IdempotencyKey, cancellationToken);
 
         if (existingJob is not null)
         {
+            _logger.LogDebug("EnqueueAsync skipped existing job {JobId} for idempotency key {Key}", existingJob.Id, request.IdempotencyKey);
             return existingJob;
         }
 
@@ -45,6 +48,7 @@ public sealed class NotificationOutbox(SchoolEventsDbContext dbContext, TimeProv
 
         _dbContext.NotificationJobs.Add(job);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation("Notification job enqueued {JobId} Type={Type} UserId={UserId} EventId={EventId}", job.Id, job.Type, job.UserId, job.EventId);
         return job;
     }
 
