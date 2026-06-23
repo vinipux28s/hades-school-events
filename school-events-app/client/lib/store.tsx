@@ -99,6 +99,7 @@ interface StoreContextValue {
   registerForEvent: (eventId: string) => Promise<Registration>
   cancelRegistration: (registrationId: string) => Promise<void>
   resetData: () => Promise<void>
+  markNotificationRead: (id: string) => Promise<void>
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null)
@@ -355,6 +356,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setNotificationStatus("reconnecting")
 
     const markConnected = () => {
+      console.debug("SSE connected", { user: auth.user?.id })
       setNotificationStatus("connected")
       setNotificationLatencyMs(Date.now() - connectedAt)
     }
@@ -382,11 +384,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       toast(notification.subject, { description: notification.body })
     })
-    stream.onerror = () => {
+    stream.onerror = (err) => {
+      console.debug("SSE error", err)
       setNotificationStatus("reconnecting")
     }
 
     return () => {
+      console.debug("SSE closing", { user: auth.user?.id })
       stream.close()
       setNotificationStatus("offline")
     }
@@ -498,6 +502,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const saved = await saveNotificationPreferences(auth, preferences)
         setNotificationPreferences(saved)
         return saved
+      })
+    },
+    [auth, withSessionHandling],
+  )
+
+  const markNotificationRead = useCallback(
+    async (id: string) => {
+      return withSessionHandling(async () => {
+        if (!auth.token) throw new ApiError(401, "You must be signed in.")
+
+        const response = await fetch(`${apiBaseUrl}/api/notifications/inbox/${id}/read`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${auth.token}`,
+          },
+        })
+
+        if (response.ok) {
+          console.debug("markNotificationRead: success", { id, user: auth.user?.id })
+          const now = new Date().toISOString()
+          setState((current) => ({
+            ...current,
+            notifications: current.notifications.map((n) => (n.id === id ? { ...n, readAt: now } : n)),
+          }))
+          return
+        }
+
+        if (response.status === 404) {
+          console.debug("markNotificationRead: not found", { id, user: auth.user?.id })
+          setState((current) => ({ ...current, notifications: current.notifications.filter((n) => n.id !== id) }))
+          return
+        }
+
+        console.debug("markNotificationRead: failed", { id, status: response.status, user: auth.user?.id })
+        throw new ApiError(response.status, "Unable to mark notification as read.")
       })
     },
     [auth, withSessionHandling],
@@ -636,6 +675,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     logout,
     updateProfile,
     updateNotificationPreferences,
+    markNotificationRead,
     setUserRole,
     createEvent,
     updateEvent,
