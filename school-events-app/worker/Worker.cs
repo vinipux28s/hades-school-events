@@ -11,15 +11,18 @@ namespace worker;
 public sealed class Worker(
     ILogger<Worker> logger,
     IServiceScopeFactory scopeFactory,
+    IEmailSender emailSender,
     IConfiguration configuration,
     TimeProvider timeProvider) : BackgroundService
 {
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ReminderInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan OrganizerStatsInterval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan StaleProcessingWindow = TimeSpan.FromMinutes(10);
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string? _connectionString = configuration.GetConnectionString("DefaultConnection");
     private readonly SemaphoreSlim _processLock = new(1, 1);
+    private readonly IEmailSender _emailSender = emailSender;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -183,8 +186,13 @@ public sealed class Worker(
             await using var scope = scopeFactory.CreateAsyncScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<SchoolEventsDbContext>();
             var now = timeProvider.GetUtcNow();
+            var staleLockBeforeUtc = now.Subtract(StaleProcessingWindow);
             var jobs = await dbContext.NotificationJobs
-                .Where(job => job.Status == NotificationJobStatus.Pending && job.ProcessAfterUtc <= now)
+                .Where(job =>
+                    (job.Status == NotificationJobStatus.Pending && job.ProcessAfterUtc <= now)
+                    || (job.Status == NotificationJobStatus.Processing
+                        && job.LockedAtUtc != null
+                        && job.LockedAtUtc <= staleLockBeforeUtc))
                 .OrderBy(job => job.CreatedAtUtc)
                 .Take(50)
                 .ToListAsync(cancellationToken);
@@ -450,9 +458,20 @@ public sealed class Worker(
         var preference = await GetOrCreatePreferenceAsync(dbContext, userId, cancellationToken);
         var forceSecurityNotice = job.Type == NotificationJobType.UserRoleDemoted;
 
-        if (preference.EmailEnabled)
+        if (ShouldSendEmail(job.Type) && preference.EmailEnabled)
         {
-            await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Email, cancellationToken);
+            var emailAlreadyLogged = await HasDeliveryLogAsync(dbContext, job.Id, userId, NotificationChannel.Email, cancellationToken);
+            if (!emailAlreadyLogged)
+            {
+                var recipient = await dbContext.Users
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(user => user.Id == userId, cancellationToken)
+                    ?? throw new InvalidOperationException($"Notification recipient {userId} was not found.");
+
+                await _emailSender.SendAsync(job, recipient, cancellationToken);
+                await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Email, cancellationToken);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
         }
 
         if (forceSecurityNotice || preference.PushEnabled)
@@ -481,6 +500,29 @@ public sealed class Worker(
         }
     }
 
+    private static bool ShouldSendEmail(NotificationJobType jobType)
+    {
+        return jobType is NotificationJobType.RegistrationConfirmed
+            or NotificationJobType.RegistrationWaitlisted
+            or NotificationJobType.WaitlistPromoted
+            or NotificationJobType.OrganizerStatsDigest
+            or NotificationJobType.OrganizerMilestone
+            or NotificationJobType.EventReminder
+            or NotificationJobType.EventCancelled;
+    }
+
+    private static Task<bool> HasDeliveryLogAsync(
+        SchoolEventsDbContext dbContext,
+        Guid jobId,
+        Guid userId,
+        NotificationChannel channel,
+        CancellationToken cancellationToken)
+    {
+        return dbContext.NotificationDeliveryLogs.AnyAsync(
+            log => log.JobId == jobId && log.UserId == userId && log.Channel == channel,
+            cancellationToken);
+    }
+
     private async Task AddDeliveryLogAsync(
         SchoolEventsDbContext dbContext,
         NotificationJob job,
@@ -488,9 +530,7 @@ public sealed class Worker(
         NotificationChannel channel,
         CancellationToken cancellationToken)
     {
-        var exists = await dbContext.NotificationDeliveryLogs.AnyAsync(
-            log => log.JobId == job.Id && log.UserId == userId && log.Channel == channel,
-            cancellationToken);
+        var exists = await HasDeliveryLogAsync(dbContext, job.Id, userId, channel, cancellationToken);
 
         if (exists)
         {

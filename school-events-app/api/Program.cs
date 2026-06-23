@@ -71,6 +71,9 @@ builder.Services
     .Validate(ExternalAuthOptionsValidation.IsValid, ExternalAuthOptionsValidation.Message)
     .ValidateOnStart();
 builder.Services
+    .AddOptions<SmtpOptions>()
+    .Bind(builder.Configuration.GetSection(SmtpOptions.SectionName));
+builder.Services
     .AddOptions<SuperAdminSeedOptions>()
     .Bind(builder.Configuration.GetSection(SuperAdminSeedOptions.SectionName))
     .ValidateDataAnnotations()
