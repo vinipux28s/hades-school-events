@@ -216,8 +216,10 @@ public sealed class Worker(
                 .Take(50)
                 .ToListAsync(cancellationToken);
 
+            logger.LogDebug("Processing {Count} pending notification jobs", jobs.Count);
             foreach (var job in jobs)
             {
+                logger.LogDebug("Processing job {JobId} Type={Type} Status={Status} Attempts={Attempts}", job.Id, job.Type, job.Status, job.Attempts);
                 await ProcessJobAsync(dbContext, job, cancellationToken);
             }
         }
@@ -233,6 +235,7 @@ public sealed class Worker(
         CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
+            logger.LogDebug("ProcessJobAsync start {JobId} Type={Type} Attempts={Attempts}", job.Id, job.Type, job.Attempts);
         job.Status = NotificationJobStatus.Processing;
         job.Attempts += 1;
         job.LockedAtUtc = now;
@@ -243,10 +246,12 @@ public sealed class Worker(
         {
             if (job.Type == NotificationJobType.EventCancelled && job.EventId.HasValue)
             {
+                logger.LogDebug("Job {JobId} is an EventCancelled fan-out; starting fan-out to recipients.", job.Id);
                 await FanOutEventCancellationAsync(dbContext, job, cancellationToken);
             }
             else if (job.UserId.HasValue)
             {
+                logger.LogDebug("Job {JobId} delivering to user {UserId}", job.Id, job.UserId.Value);
                 await DeliverToUserAsync(dbContext, job, job.UserId.Value, cancellationToken);
             }
             else
@@ -258,6 +263,7 @@ public sealed class Worker(
             job.ProcessedAtUtc = timeProvider.GetUtcNow();
             job.UpdatedAtUtc = job.ProcessedAtUtc.Value;
             job.LastError = null;
+            logger.LogInformation("Notification job {JobId} sent successfully in {Attempts} attempts", job.Id, job.Attempts);
 
             if (job.Type == NotificationJobType.RegistrationConfirmed && job.EventId.HasValue)
             {
@@ -273,6 +279,7 @@ public sealed class Worker(
             job.LastError = exception.Message;
             job.ProcessAfterUtc = timeProvider.GetUtcNow().AddMinutes(Math.Min(job.Attempts * 2, 30));
             job.UpdatedAtUtc = timeProvider.GetUtcNow();
+            logger.LogWarning("Job {JobId} scheduled for retry at {RetryAt} status {Status}", job.Id, job.ProcessAfterUtc, job.Status);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -474,6 +481,7 @@ public sealed class Worker(
         Guid userId,
         CancellationToken cancellationToken)
     {
+        logger.LogDebug("DeliverToUserAsync: job {JobId} to user {UserId} type {Type}", job.Id, userId, job.Type);
         var preference = await GetOrCreatePreferenceAsync(dbContext, userId, cancellationToken);
         var forceSecurityNotice = job.Type == NotificationJobType.UserRoleDemoted;
 
@@ -487,9 +495,18 @@ public sealed class Worker(
                     .FirstOrDefaultAsync(user => user.Id == userId, cancellationToken)
                     ?? throw new InvalidOperationException($"Notification recipient {userId} was not found.");
 
-                await _emailSender.SendAsync(job, recipient, cancellationToken);
-                await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Email, cancellationToken);
-                await dbContext.SaveChangesAsync(cancellationToken);
+                try
+                {
+                    await _emailSender.SendAsync(job, recipient, cancellationToken);
+                    await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Email, cancellationToken);
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                    logger.LogInformation("Email sent for job {JobId} to user {UserId} ({Email})", job.Id, userId, recipient.Email);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Failed to send email for job {JobId} to user {UserId}", job.Id, userId);
+                    throw;
+                }
             }
         }
 
@@ -512,10 +529,12 @@ public sealed class Worker(
                     PayloadJson = job.PayloadJson,
                     CreatedAtUtc = timeProvider.GetUtcNow()
                 });
+                logger.LogDebug("Queued in-app message for job {JobId} user {UserId}", job.Id, userId);
             }
 
             await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.InApp, cancellationToken);
             await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Push, cancellationToken);
+            logger.LogInformation("Delivery logs added for job {JobId} user {UserId}", job.Id, userId);
         }
     }
 
