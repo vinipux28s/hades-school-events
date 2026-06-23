@@ -10,6 +10,7 @@ using api.Services.Auth;
 using api.Services.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -21,12 +22,14 @@ public sealed class EventsController(
     SchoolEventsDbContext dbContext,
     IUserRoleCache userRoleCache,
     INotificationOutbox notificationOutbox,
-    TimeProvider timeProvider) : ControllerBase
+    TimeProvider timeProvider,
+    ILogger<EventsController> logger) : ControllerBase
 {
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly IUserRoleCache _userRoleCache = userRoleCache;
     private readonly INotificationOutbox _notificationOutbox = notificationOutbox;
     private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly ILogger<EventsController> _logger = logger;
 
     [HttpGet]
     [ProducesResponseType<IReadOnlyCollection<EventResponse>>(StatusCodes.Status200OK)]
@@ -122,6 +125,7 @@ public sealed class EventsController(
         }
 
         var now = _timeProvider.GetUtcNow();
+        _logger.LogDebug("CreateEvent requested by {UserId}: Title={Title} Status={Status}", userId, request.Title, request.Status);
         var schoolEvent = new SchoolEvent
         {
             Id = Guid.NewGuid(),
@@ -141,6 +145,12 @@ public sealed class EventsController(
         _dbContext.Events.Add(schoolEvent);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        if (schoolEvent.Status == EventStatus.Published)
+        {
+            _logger.LogDebug("Event {EventId} is published at creation - enqueuing lifecycle notification", schoolEvent.Id);
+            await EnqueueEventLifecycleNotificationAsync(schoolEvent, NotificationJobType.EventPublished, cancellationToken);
+        }
+
         return CreatedAtAction(nameof(GetEvent), new { id = schoolEvent.Id }, EventResponse.FromEntity(schoolEvent));
     }
 
@@ -155,7 +165,14 @@ public sealed class EventsController(
     public async Task<ActionResult<RegistrationResponse>> BookSpot(Guid id, CancellationToken cancellationToken)
     {
         var userId = GetAuthenticatedUserId();
+        var userExists = await _dbContext.Users.AnyAsync(u => u.Id == userId, cancellationToken);
+        if (!userExists)
+        {
+            return Unauthorized();
+        }
+
         var schoolEvent = await _dbContext.Events.FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        _logger.LogDebug("BookSpot requested by {UserId} for Event {EventId}", userId, id);
         if (schoolEvent is null)
         {
             return NotFound();
@@ -195,6 +212,8 @@ public sealed class EventsController(
             ConfirmedAtUtc = confirmedCount < schoolEvent.Capacity ? now : null
         };
 
+        _logger.LogDebug("Attempting to add booking {BookingId} for user {UserId} status {Status}", booking.Id, userId, booking.Status);
+
         _dbContext.Bookings.Add(booking);
 
         try
@@ -203,6 +222,7 @@ public sealed class EventsController(
         }
         catch (DbUpdateException exception) when (TryMapBookingConflict(exception, out var detail))
         {
+            _logger.LogWarning(exception, "Booking save failed for {BookingId}: mapped detail={Detail}", booking.Id, detail);
             if (detail != "This event is already at full capacity.")
             {
                 return Conflict(CreateProblemDetails(detail));
@@ -227,6 +247,7 @@ public sealed class EventsController(
             }
             catch (DbUpdateException retryException) when (TryMapBookingConflict(retryException, out var retryDetail))
             {
+                _logger.LogError(retryException, "Retry booking save failed for waitlisted booking: {Detail}", retryDetail);
                 return Conflict(CreateProblemDetails(retryDetail));
             }
 
@@ -242,6 +263,8 @@ public sealed class EventsController(
             schoolEvent,
             booking.Status == BookingStatus.Waitlisted ? waitlistCount + 1 : null,
             cancellationToken);
+
+        _logger.LogInformation("Booking created {BookingId} for event {EventId} user {UserId} status {Status}", booking.Id, booking.EventId, booking.UserId, booking.Status);
 
         return StatusCode(
             StatusCodes.Status201Created,
