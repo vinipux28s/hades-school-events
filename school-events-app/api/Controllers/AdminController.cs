@@ -3,6 +3,7 @@ using api.Data;
 using api.Data.Enums;
 using api.Security;
 using api.Services.Auth;
+using api.Services.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -17,10 +18,12 @@ namespace api.Controllers;
 public sealed class AdminController(
     SchoolEventsDbContext dbContext,
     IUserRoleCache userRoleCache,
+    INotificationOutbox notificationOutbox,
     TimeProvider timeProvider) : ControllerBase
 {
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly IUserRoleCache _userRoleCache = userRoleCache;
+    private readonly INotificationOutbox _notificationOutbox = notificationOutbox;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     [HttpGet]
@@ -124,10 +127,28 @@ public sealed class AdminController(
             return Ok(AdminUserResponse.FromEntity(user));
         }
 
+        var previousRole = user.Role;
         user.Role = request.Role;
         user.UpdatedAtUtc = _timeProvider.GetUtcNow();
         await _dbContext.SaveChangesAsync(cancellationToken);
         await _userRoleCache.RemoveAsync(user.Id, cancellationToken);
+
+        if (previousRole == UserRole.Organizer && request.Role == UserRole.Student)
+        {
+            await _notificationOutbox.EnqueueAsync(
+                new OutboxNotificationRequest(
+                    NotificationJobType.UserRoleDemoted,
+                    "Organizer access removed",
+                    "Your organizer access was removed. Please sign in again to continue with student permissions.",
+                    $"user:{user.Id}:role-demoted:{user.UpdatedAtUtc.ToUnixTimeMilliseconds()}",
+                    user.Id,
+                    Payload: new
+                    {
+                        previousRole = previousRole.ToString(),
+                        currentRole = request.Role.ToString()
+                    }),
+                cancellationToken);
+        }
 
         return Ok(AdminUserResponse.FromEntity(user));
     }
