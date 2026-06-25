@@ -20,6 +20,8 @@ public sealed class SchoolEvent
 
     public string? Location { get; set; }
 
+    public string? ImageStorageKey { get; set; }
+
     public int Capacity { get; set; }
 
     public EventStatus Status { get; set; } = EventStatus.Draft;

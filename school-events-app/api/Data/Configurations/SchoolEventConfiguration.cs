@@ -27,6 +27,9 @@ public sealed class SchoolEventConfiguration : IEntityTypeConfiguration<SchoolEv
         builder.Property(schoolEvent => schoolEvent.Location)
             .HasMaxLength(300);
 
+        builder.Property(schoolEvent => schoolEvent.ImageStorageKey)
+            .HasMaxLength(512);
+
         builder.Property(schoolEvent => schoolEvent.Capacity).IsRequired();
 
         builder.Property(schoolEvent => schoolEvent.Status)

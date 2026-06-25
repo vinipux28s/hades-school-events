@@ -29,6 +29,11 @@ public sealed class UpsertEventRequest : IValidatableObject
     [MaxLength(300)]
     public string? Location { get; set; }
 
+    [MaxLength(512)]
+    public string? ImageUploadKey { get; set; }
+
+    public EventImageAction ImageAction { get; set; } = EventImageAction.Keep;
+
     [Range(1, int.MaxValue)]
     public int Capacity { get; set; }
 
@@ -44,5 +49,26 @@ public sealed class UpsertEventRequest : IValidatableObject
                 "StartsAtUtc must be earlier than EndsAtUtc.",
                 [nameof(StartsAtUtc), nameof(EndsAtUtc)]);
         }
+
+        if (ImageAction == EventImageAction.Set && string.IsNullOrWhiteSpace(ImageUploadKey))
+        {
+            yield return new ValidationResult(
+                "ImageUploadKey is required when ImageAction is Set.",
+                [nameof(ImageUploadKey), nameof(ImageAction)]);
+        }
+
+        if (ImageAction != EventImageAction.Set && !string.IsNullOrWhiteSpace(ImageUploadKey))
+        {
+            yield return new ValidationResult(
+                "ImageUploadKey can only be provided when ImageAction is Set.",
+                [nameof(ImageUploadKey), nameof(ImageAction)]);
+        }
     }
+}
+
+public enum EventImageAction
+{
+    Keep = 0,
+    Set = 1,
+    Remove = 2
 }

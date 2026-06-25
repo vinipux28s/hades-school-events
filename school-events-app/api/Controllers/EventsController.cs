@@ -7,11 +7,12 @@ using api.Data.Entities;
 using api.Data.Enums;
 using api.Security;
 using api.Services.Auth;
+using api.Services.EventImages;
 using api.Services.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace api.Controllers;
@@ -22,12 +23,23 @@ public sealed class EventsController(
     SchoolEventsDbContext dbContext,
     IUserRoleCache userRoleCache,
     INotificationOutbox notificationOutbox,
+    IEventImageStorage eventImageStorage,
     TimeProvider timeProvider,
     ILogger<EventsController> logger) : ControllerBase
 {
+    private const long MaxImageFileSizeBytes = 10 * 1024 * 1024;
+
+    private static readonly HashSet<string> AllowedImageContentTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+    };
+
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly IUserRoleCache _userRoleCache = userRoleCache;
     private readonly INotificationOutbox _notificationOutbox = notificationOutbox;
+    private readonly IEventImageStorage _eventImageStorage = eventImageStorage;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<EventsController> _logger = logger;
 
@@ -64,24 +76,15 @@ public sealed class EventsController(
         var events = await eventsQuery
             .OrderBy(schoolEvent => schoolEvent.StartsAtUtc)
             .ThenBy(schoolEvent => schoolEvent.Id)
-            .Select(schoolEvent => new EventResponse(
-                schoolEvent.Id,
-                schoolEvent.OrganizerId,
-                schoolEvent.Title,
-                schoolEvent.Description,
-                schoolEvent.Category,
-                schoolEvent.StartsAtUtc,
-                schoolEvent.EndsAtUtc,
-                schoolEvent.Location,
-                schoolEvent.Capacity,
-                schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Confirmed),
-                schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Waitlisted),
-                schoolEvent.Status,
-                schoolEvent.CreatedAtUtc,
-                schoolEvent.UpdatedAtUtc))
+            .Select(schoolEvent => new
+            {
+                Event = schoolEvent,
+                ConfirmedCount = schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Confirmed),
+                WaitlistCount = schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Waitlisted)
+            })
             .ToListAsync(cancellationToken);
 
-        return Ok(events);
+        return Ok(events.Select(entry => ToEventResponse(entry.Event, entry.ConfirmedCount, entry.WaitlistCount)).ToList());
     }
 
     [HttpGet("{id:guid}")]
@@ -105,7 +108,96 @@ public sealed class EventsController(
             booking => booking.EventId == id && booking.Status == BookingStatus.Waitlisted,
             cancellationToken);
 
-        return Ok(EventResponse.FromEntity(schoolEvent, confirmedCount, waitlistCount));
+        return Ok(ToEventResponse(schoolEvent, confirmedCount, waitlistCount));
+    }
+
+    [HttpGet("{id:guid}/image")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetEventImage(Guid id, CancellationToken cancellationToken)
+    {
+        var schoolEvent = await _dbContext.Events
+            .AsNoTracking()
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+
+        if (schoolEvent is null || string.IsNullOrWhiteSpace(schoolEvent.ImageStorageKey))
+        {
+            return NotFound();
+        }
+
+
+        try
+        {
+            var image = await _eventImageStorage.DownloadAsync(schoolEvent.ImageStorageKey, cancellationToken);
+            if (image is null)
+            {
+                return NotFound();
+            }
+
+            Response.Headers.CacheControl = "public,max-age=300";
+            return File(image.Stream, image.ContentType);
+        }
+        catch (InvalidOperationException exception)
+        {
+            _logger.LogError(exception, "Event image storage is not configured.");
+            return Problem(statusCode: StatusCodes.Status500InternalServerError, detail: exception.Message);
+        }
+    }
+
+    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [HttpPost("images")]
+    [RequestSizeLimit(MaxImageFileSizeBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxImageFileSizeBytes)]
+    [ProducesResponseType<UploadEventImageResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<UploadEventImageResponse>> UploadEventImage(
+        IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetAuthenticatedUserId();
+        var currentRole = await _userRoleCache.GetRoleAsync(userId, cancellationToken);
+        if (!CanManageEvents(currentRole))
+        {
+            return Forbid();
+        }
+
+        if (file is null || file.Length <= 0)
+        {
+            return BadRequest(new ValidationProblemDetails(new Dictionary<string, string[]>
+            {
+                [nameof(file)] = ["Select an image to upload."]
+            }));
+        }
+
+        if (file.Length > MaxImageFileSizeBytes)
+        {
+            return BadRequest(new ValidationProblemDetails(new Dictionary<string, string[]>
+            {
+                [nameof(file)] = [$"Image uploads are limited to {MaxImageFileSizeBytes / (1024 * 1024)} MB."]
+            }));
+        }
+
+        if (!AllowedImageContentTypes.Contains(file.ContentType))
+        {
+            return BadRequest(new ValidationProblemDetails(new Dictionary<string, string[]>
+            {
+                [nameof(file)] = ["Only JPEG, PNG, and WebP images are supported."]
+            }));
+        }
+
+        try
+        {
+            await using var stream = file.OpenReadStream();
+            var uploadedImage = await _eventImageStorage.UploadAsync(stream, file.FileName, file.ContentType, cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, new UploadEventImageResponse(uploadedImage.ObjectKey));
+        }
+        catch (InvalidOperationException exception)
+        {
+            _logger.LogError(exception, "Event image storage is not configured.");
+            return Problem(statusCode: StatusCodes.Status500InternalServerError, detail: exception.Message);
+        }
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
@@ -136,6 +228,7 @@ public sealed class EventsController(
             StartsAtUtc = request.StartsAtUtc,
             EndsAtUtc = request.EndsAtUtc,
             Location = NormalizeOptionalValue(request.Location),
+            ImageStorageKey = ResolveImageStorageKey(request, null),
             Capacity = request.Capacity,
             Status = request.Status,
             CreatedAtUtc = now,
@@ -151,7 +244,7 @@ public sealed class EventsController(
             await EnqueueEventLifecycleNotificationAsync(schoolEvent, NotificationJobType.EventPublished, cancellationToken);
         }
 
-        return CreatedAtAction(nameof(GetEvent), new { id = schoolEvent.Id }, EventResponse.FromEntity(schoolEvent));
+        return CreatedAtAction(nameof(GetEvent), new { id = schoolEvent.Id }, ToEventResponse(schoolEvent));
     }
 
     [Authorize]
@@ -293,7 +386,7 @@ public sealed class EventsController(
         }
 
         var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
-        if (!CanManageEvent(schoolEvent, currentRole))
+        if (!CanManageEvent(schoolEvent, currentRole, GetAuthenticatedUserId()))
         {
             return Forbid();
         }
@@ -336,7 +429,7 @@ public sealed class EventsController(
         }
 
         var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
-        if (!CanManageEvent(schoolEvent, currentRole))
+        if (!CanManageEvent(schoolEvent, currentRole, GetAuthenticatedUserId()))
         {
             return Forbid();
         }
@@ -388,11 +481,14 @@ public sealed class EventsController(
             return NotFound();
         }
 
-        var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
-        if (!CanManageEvent(schoolEvent, currentRole))
+        var currentUserId = GetAuthenticatedUserId();
+        var currentRole = await _userRoleCache.GetRoleAsync(currentUserId, cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole, currentUserId))
         {
             return Forbid();
         }
+
+        var previousImageStorageKey = schoolEvent.ImageStorageKey;
 
         schoolEvent.Title = request.Title.Trim();
         schoolEvent.Description = request.Description.Trim();
@@ -400,13 +496,15 @@ public sealed class EventsController(
         schoolEvent.StartsAtUtc = request.StartsAtUtc;
         schoolEvent.EndsAtUtc = request.EndsAtUtc;
         schoolEvent.Location = NormalizeOptionalValue(request.Location);
+        schoolEvent.ImageStorageKey = ResolveImageStorageKey(request, schoolEvent.ImageStorageKey);
         schoolEvent.Capacity = request.Capacity;
         schoolEvent.Status = request.Status;
         schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await DeleteImageIfReplacedAsync(previousImageStorageKey, schoolEvent.ImageStorageKey, cancellationToken);
 
-        return Ok(EventResponse.FromEntity(schoolEvent));
+        return Ok(ToEventResponse(schoolEvent));
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
@@ -423,8 +521,9 @@ public sealed class EventsController(
             return NotFound();
         }
 
-        var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
-        if (!CanManageEvent(schoolEvent, currentRole))
+        var currentUserId = GetAuthenticatedUserId();
+        var currentRole = await _userRoleCache.GetRoleAsync(currentUserId, cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole, currentUserId))
         {
             return Forbid();
         }
@@ -437,7 +536,7 @@ public sealed class EventsController(
             await EnqueueEventLifecycleNotificationAsync(schoolEvent, NotificationJobType.EventPublished, cancellationToken);
         }
 
-        return Ok(EventResponse.FromEntity(schoolEvent));
+        return Ok(ToEventResponse(schoolEvent));
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
@@ -454,8 +553,9 @@ public sealed class EventsController(
             return NotFound();
         }
 
-        var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
-        if (!CanManageEvent(schoolEvent, currentRole))
+        var currentUserId = GetAuthenticatedUserId();
+        var currentRole = await _userRoleCache.GetRoleAsync(currentUserId, cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole, currentUserId))
         {
             return Forbid();
         }
@@ -468,7 +568,7 @@ public sealed class EventsController(
             await EnqueueEventLifecycleNotificationAsync(schoolEvent, NotificationJobType.EventCancelled, cancellationToken);
         }
 
-        return Ok(EventResponse.FromEntity(schoolEvent));
+        return Ok(ToEventResponse(schoolEvent));
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
@@ -485,29 +585,38 @@ public sealed class EventsController(
             return NotFound();
         }
 
-        var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
-        if (!CanManageEvent(schoolEvent, currentRole))
+        var currentUserId = GetAuthenticatedUserId();
+        var currentRole = await _userRoleCache.GetRoleAsync(currentUserId, cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole, currentUserId))
         {
             return Forbid();
         }
 
+        var imageStorageKey = schoolEvent.ImageStorageKey;
         _dbContext.Events.Remove(schoolEvent);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await DeleteImageIfReplacedAsync(imageStorageKey, null, cancellationToken);
 
         return NoContent();
     }
 
     private Guid GetAuthenticatedUserId()
     {
-        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
-
-        if (!Guid.TryParse(userIdValue, out var userId))
+        var userId = TryGetAuthenticatedUserId();
+        if (userId is null)
         {
             throw new InvalidOperationException("Authenticated user identifier is missing.");
         }
 
-        return userId;
+        return userId.Value;
+    }
+
+    private Guid? TryGetAuthenticatedUserId()
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+
+        return Guid.TryParse(userIdValue, out var userId) ? userId : null;
     }
 
     private static string? NormalizeOptionalValue(string? value)
@@ -515,10 +624,21 @@ public sealed class EventsController(
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
-    private bool CanManageEvent(SchoolEvent schoolEvent, UserRole? currentRole)
+    private static string? ResolveImageStorageKey(UpsertEventRequest request, string? currentImageStorageKey)
+    {
+        return request.ImageAction switch
+        {
+            EventImageAction.Keep => currentImageStorageKey,
+            EventImageAction.Remove => null,
+            EventImageAction.Set => NormalizeOptionalValue(request.ImageUploadKey),
+            _ => currentImageStorageKey
+        };
+    }
+
+    private bool CanManageEvent(SchoolEvent schoolEvent, UserRole? currentRole, Guid? currentUserId)
     {
         return currentRole == UserRole.SuperAdmin ||
-               (currentRole == UserRole.Organizer && schoolEvent.OrganizerId == GetAuthenticatedUserId());
+               (currentRole == UserRole.Organizer && currentUserId.HasValue && schoolEvent.OrganizerId == currentUserId.Value);
     }
 
     private static bool CanManageEvents(UserRole? currentRole)
@@ -555,6 +675,45 @@ public sealed class EventsController(
             Title = "Booking conflict",
             Detail = detail
         };
+    }
+
+    private EventResponse ToEventResponse(
+        SchoolEvent schoolEvent,
+        int confirmedCount = 0,
+        int waitlistCount = 0)
+    {
+        return EventResponse.FromEntity(schoolEvent, BuildEventImageUrl(schoolEvent), confirmedCount, waitlistCount);
+    }
+
+    private string? BuildEventImageUrl(SchoolEvent schoolEvent)
+    {
+        if (string.IsNullOrWhiteSpace(schoolEvent.ImageStorageKey))
+        {
+            return null;
+        }
+
+        return $"{Request.Scheme}://{Request.Host}/api/events/{schoolEvent.Id}/image";
+    }
+
+    private async Task DeleteImageIfReplacedAsync(
+        string? previousImageStorageKey,
+        string? currentImageStorageKey,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(previousImageStorageKey) ||
+            string.Equals(previousImageStorageKey, currentImageStorageKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            await _eventImageStorage.DeleteAsync(previousImageStorageKey, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Failed to delete stale event image {ImageStorageKey}.", previousImageStorageKey);
+        }
     }
 
     private async Task EnqueueRegistrationNotificationAsync(
