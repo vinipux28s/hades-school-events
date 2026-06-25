@@ -12,20 +12,11 @@ import {
 import type { SchoolEvent } from "@/lib/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
+import { EventImage } from "@/components/events/event-image"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { EventStatusBadge } from "@/components/status-badge"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
-import { CapacityMeter } from "@/components/student/student-catalog"
 import { EventFormDialog } from "@/components/organizer/event-form-dialog"
 import { EventRegistrationsDialog } from "@/components/organizer/event-registrations-dialog"
 import { OrganizerEventDetail } from "@/components/organizer/organizer-event-detail"
@@ -165,9 +156,10 @@ export function OrganizerEvents() {
               return (
                 <Card
                   key={event.id}
-                  className={`flex cursor-pointer flex-col transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
+                  className={`flex cursor-pointer flex-col overflow-hidden transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
                   onClick={() => navigate(`/dashboard/manage?event=${event.id}`)}
                 >
+                  <EventImage src={event.imageUrl} alt={event.title} className="aspect-[16/10] w-full" />
                   <CardHeader>
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>

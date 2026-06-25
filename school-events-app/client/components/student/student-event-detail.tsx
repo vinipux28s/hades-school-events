@@ -4,6 +4,7 @@ import { ArrowUpRight, CalendarClock, MapPin } from "lucide-react"
 import type { Registration, SchoolEvent } from "@/lib/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { EventImage } from "@/components/events/event-image"
 import { EventStatusBadge, RegistrationStatusBadge } from "@/components/status-badge"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
@@ -36,6 +37,7 @@ export function StudentEventDetail({
 
   return (
     <Card className="overflow-hidden">
+      <EventImage src={event.imageUrl} alt={event.title} className="aspect-[16/8] w-full" />
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">

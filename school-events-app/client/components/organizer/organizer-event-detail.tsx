@@ -4,6 +4,7 @@ import { ArrowUpRight, CalendarClock, MapPin, Users } from "lucide-react"
 import type { Registration, SchoolEvent } from "@/lib/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { EventImage } from "@/components/events/event-image"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -31,6 +32,7 @@ export function OrganizerEventDetail({
 
   return (
     <Card className="overflow-hidden">
+      <EventImage src={event.imageUrl} alt={event.title} className="aspect-[16/8] w-full" />
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
@@ -63,6 +65,21 @@ export function OrganizerEventDetail({
           <TabsContent value="edit" className="pt-4">
             <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
               <section className="flex flex-col gap-2">
+                <div className="rounded-xl border bg-card/60 p-4">
+                  <div className="flex flex-col gap-2 text-sm">
+                    <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+                      <CalendarClock className="size-3.5" />
+                      {formatDateRange(event.startsAt, event.endsAt)}
+                    </span>
+                    <span className="flex items-center gap-2 text-muted-foreground">
+                      <MapPin className="size-3.5" />
+                      {isUrl(event.location) ? "Online event" : event.location || "Location TBD"}
+                    </span>
+                  </div>
+                  <div className="mt-4">
+                    <CapacityMeter confirmed={confirmedCountValue} capacity={event.capacity} waitlist={waitCount} />
+                  </div>
+                </div>
                 <h3 className="text-sm font-semibold">Confirmed registrations</h3>
                 {confirmed.length === 0 ? (
                   <Empty className="py-6">
@@ -124,7 +141,8 @@ export function OrganizerEventDetail({
           </TabsContent>
           <TabsContent value="student" className="pt-4">
             <div className="rounded-lg border bg-card p-4">
-              <h3 className="text-lg font-semibold leading-snug text-pretty">{event.title}</h3>
+              <EventImage src={event.imageUrl} alt={event.title} className="aspect-[16/9] w-full rounded-xl" />
+              <h3 className="mt-4 text-lg font-semibold leading-snug text-pretty">{event.title}</h3>
               <p className="mt-1 text-sm text-muted-foreground text-pretty">
                 {event.description || "No description provided."}
               </p>
