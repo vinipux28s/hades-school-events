@@ -80,14 +80,14 @@ builder.Services
     .ValidateDataAnnotations()
     .ValidateOnStart();
 builder.Services
-    .AddOptions<S3StorageOptions>()
-    .Bind(builder.Configuration.GetSection(S3StorageOptions.SectionName));
+    .AddOptions<CloudinaryOptions>()
+    .Bind(builder.Configuration.GetSection(CloudinaryOptions.SectionName));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<INotificationOutbox, NotificationOutbox>();
-builder.Services.AddSingleton<IEventImageStorage, S3EventImageStorage>();
+builder.Services.AddSingleton<IEventImageStorage, CloudinaryEventImageStorage>();
 builder.Services.AddSingleton<IUserRoleCache, UserRoleCache>();
 builder.Services.AddScoped<SuperAdminSeedInitializer>();
 builder.Services.AddHttpClient(AuthHttpClientNames.Google);

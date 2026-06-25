@@ -8,11 +8,7 @@ public interface IEventImageStorage
         string contentType,
         CancellationToken cancellationToken);
 
-    Task<EventImageDownloadResult?> DownloadAsync(string objectKey, CancellationToken cancellationToken);
-
-    Task DeleteAsync(string objectKey, CancellationToken cancellationToken);
+    Task DeleteAsync(string publicId, CancellationToken cancellationToken);
 }
 
-public sealed record EventImageUploadResult(string ObjectKey);
-
-public sealed record EventImageDownloadResult(Stream Stream, string ContentType);
+public sealed record EventImageUploadResult(string PublicId, string Url);
