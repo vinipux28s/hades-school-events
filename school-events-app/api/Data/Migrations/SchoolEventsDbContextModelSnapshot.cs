@@ -65,6 +65,44 @@ namespace api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("api.Data.Entities.EventImage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PublicId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("EventId", "SortOrder");
+
+                    b.ToTable("event_images", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EventImages_SortOrder", "\"SortOrder\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("api.Data.Entities.NotificationDeliveryLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -301,10 +339,6 @@ namespace api.Data.Migrations
                     b.Property<DateTimeOffset>("EndsAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("ImageStorageKey")
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
-
                     b.Property<string>("Location")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
@@ -486,6 +520,17 @@ namespace api.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("api.Data.Entities.EventImage", b =>
+                {
+                    b.HasOne("api.Data.Entities.SchoolEvent", "Event")
+                        .WithMany("Images")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Event");
+                });
+
             modelBuilder.Entity("api.Data.Entities.NotificationDeliveryLog", b =>
                 {
                     b.HasOne("api.Data.Entities.NotificationJob", "Job")
@@ -594,6 +639,8 @@ namespace api.Data.Migrations
             modelBuilder.Entity("api.Data.Entities.SchoolEvent", b =>
                 {
                     b.Navigation("Bookings");
+
+                    b.Navigation("Images");
                 });
 
             modelBuilder.Entity("api.Data.Entities.User", b =>

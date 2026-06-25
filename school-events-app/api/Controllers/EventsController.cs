@@ -27,6 +27,7 @@ public sealed class EventsController(
     TimeProvider timeProvider,
     ILogger<EventsController> logger) : ControllerBase
 {
+    private const int MaxImagesPerEvent = 10;
     private const long MaxImageFileSizeBytes = 10 * 1024 * 1024;
 
     private static readonly HashSet<string> AllowedImageContentTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -76,15 +77,32 @@ public sealed class EventsController(
         var events = await eventsQuery
             .OrderBy(schoolEvent => schoolEvent.StartsAtUtc)
             .ThenBy(schoolEvent => schoolEvent.Id)
-            .Select(schoolEvent => new
-            {
-                Event = schoolEvent,
-                ConfirmedCount = schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Confirmed),
-                WaitlistCount = schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Waitlisted)
-            })
+            .Select(schoolEvent => new EventResponse(
+                schoolEvent.Id,
+                schoolEvent.OrganizerId,
+                schoolEvent.Title,
+                schoolEvent.Description,
+                schoolEvent.Category,
+                schoolEvent.StartsAtUtc,
+                schoolEvent.EndsAtUtc,
+                schoolEvent.Location,
+                schoolEvent.Images
+                    .OrderBy(eventImage => eventImage.SortOrder)
+                    .Select(eventImage => new EventImageResponse(
+                        eventImage.Id,
+                        eventImage.Url,
+                        eventImage.PublicId,
+                        eventImage.SortOrder))
+                    .ToList(),
+                schoolEvent.Capacity,
+                schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Confirmed),
+                schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Waitlisted),
+                schoolEvent.Status,
+                schoolEvent.CreatedAtUtc,
+                schoolEvent.UpdatedAtUtc))
             .ToListAsync(cancellationToken);
 
-        return Ok(events.Select(entry => ToEventResponse(entry.Event, entry.ConfirmedCount, entry.WaitlistCount)).ToList());
+        return Ok(events);
     }
 
     [HttpGet("{id:guid}")]
@@ -94,6 +112,7 @@ public sealed class EventsController(
     {
         var schoolEvent = await _dbContext.Events
             .AsNoTracking()
+            .Include(currentEvent => currentEvent.Images)
             .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
 
         if (schoolEvent is null)
@@ -111,49 +130,16 @@ public sealed class EventsController(
         return Ok(ToEventResponse(schoolEvent, confirmedCount, waitlistCount));
     }
 
-    [HttpGet("{id:guid}/image")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetEventImage(Guid id, CancellationToken cancellationToken)
-    {
-        var schoolEvent = await _dbContext.Events
-            .AsNoTracking()
-            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
-
-        if (schoolEvent is null || string.IsNullOrWhiteSpace(schoolEvent.ImageStorageKey))
-        {
-            return NotFound();
-        }
-
-
-        try
-        {
-            var image = await _eventImageStorage.DownloadAsync(schoolEvent.ImageStorageKey, cancellationToken);
-            if (image is null)
-            {
-                return NotFound();
-            }
-
-            Response.Headers.CacheControl = "public,max-age=300";
-            return File(image.Stream, image.ContentType);
-        }
-        catch (InvalidOperationException exception)
-        {
-            _logger.LogError(exception, "Event image storage is not configured.");
-            return Problem(statusCode: StatusCodes.Status500InternalServerError, detail: exception.Message);
-        }
-    }
-
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
     [HttpPost("images")]
-    [RequestSizeLimit(MaxImageFileSizeBytes)]
-    [RequestFormLimits(MultipartBodyLengthLimit = MaxImageFileSizeBytes)]
-    [ProducesResponseType<UploadEventImageResponse>(StatusCodes.Status201Created)]
+    [RequestSizeLimit(MaxImagesPerEvent * MaxImageFileSizeBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxImagesPerEvent * MaxImageFileSizeBytes)]
+    [ProducesResponseType<IReadOnlyCollection<UploadedEventImageResponse>>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<ActionResult<UploadEventImageResponse>> UploadEventImage(
-        IFormFile file,
+    public async Task<ActionResult<IReadOnlyCollection<UploadedEventImageResponse>>> UploadEventImages(
+        [FromForm] List<IFormFile> files,
         CancellationToken cancellationToken)
     {
         var userId = GetAuthenticatedUserId();
@@ -163,46 +149,46 @@ public sealed class EventsController(
             return Forbid();
         }
 
-        if (file is null || file.Length <= 0)
+        if (files.Count == 0)
         {
-            return BadRequest(new ValidationProblemDetails(new Dictionary<string, string[]>
-            {
-                [nameof(file)] = ["Select an image to upload."]
-            }));
+            return BadRequest(CreateValidationProblemDetails(nameof(files), "Select at least one image to upload."));
         }
 
-        if (file.Length > MaxImageFileSizeBytes)
+        if (files.Count > MaxImagesPerEvent)
         {
-            return BadRequest(new ValidationProblemDetails(new Dictionary<string, string[]>
-            {
-                [nameof(file)] = [$"Image uploads are limited to {MaxImageFileSizeBytes / (1024 * 1024)} MB."]
-            }));
+            return BadRequest(CreateValidationProblemDetails(nameof(files), $"You can upload up to {MaxImagesPerEvent} images at once."));
         }
 
-        if (!AllowedImageContentTypes.Contains(file.ContentType))
-        {
-            return BadRequest(new ValidationProblemDetails(new Dictionary<string, string[]>
-            {
-                [nameof(file)] = ["Only JPEG, PNG, and WebP images are supported."]
-            }));
-        }
+        var uploadedImages = new List<UploadedEventImageResponse>(files.Count);
 
         try
         {
-            await using var stream = file.OpenReadStream();
-            var uploadedImage = await _eventImageStorage.UploadAsync(stream, file.FileName, file.ContentType, cancellationToken);
-            return StatusCode(StatusCodes.Status201Created, new UploadEventImageResponse(uploadedImage.ObjectKey));
+            foreach (var file in files)
+            {
+                var validationProblem = ValidateImageFile(file);
+                if (validationProblem is not null)
+                {
+                    return BadRequest(validationProblem);
+                }
+
+                await using var stream = file.OpenReadStream();
+                var uploadedImage = await _eventImageStorage.UploadAsync(stream, file.FileName, file.ContentType, cancellationToken);
+                uploadedImages.Add(new UploadedEventImageResponse(uploadedImage.PublicId, uploadedImage.Url));
+            }
         }
         catch (InvalidOperationException exception)
         {
             _logger.LogError(exception, "Event image storage is not configured.");
             return Problem(statusCode: StatusCodes.Status500InternalServerError, detail: exception.Message);
         }
+
+        return StatusCode(StatusCodes.Status201Created, uploadedImages);
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
     [HttpPost]
     [ProducesResponseType<EventResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<EventResponse>> CreateEvent(
@@ -214,6 +200,12 @@ public sealed class EventsController(
         if (!CanManageEvents(currentRole))
         {
             return Forbid();
+        }
+
+        var imageValidationProblem = await ValidateUploadedImagesAsync(request.Images, null, cancellationToken);
+        if (imageValidationProblem is not null)
+        {
+            return BadRequest(imageValidationProblem);
         }
 
         var now = _timeProvider.GetUtcNow();
@@ -228,11 +220,11 @@ public sealed class EventsController(
             StartsAtUtc = request.StartsAtUtc,
             EndsAtUtc = request.EndsAtUtc,
             Location = NormalizeOptionalValue(request.Location),
-            ImageStorageKey = ResolveImageStorageKey(request, null),
             Capacity = request.Capacity,
             Status = request.Status,
             CreatedAtUtc = now,
-            UpdatedAtUtc = now
+            UpdatedAtUtc = now,
+            Images = BuildNewEventImages(request.Images, now)
         };
 
         _dbContext.Events.Add(schoolEvent);
@@ -467,6 +459,7 @@ public sealed class EventsController(
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
     [HttpPut("{id:guid}")]
     [ProducesResponseType<EventResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -475,7 +468,9 @@ public sealed class EventsController(
         [FromBody] UpsertEventRequest request,
         CancellationToken cancellationToken)
     {
-        var schoolEvent = await _dbContext.Events.FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        var schoolEvent = await _dbContext.Events
+            .Include(currentEvent => currentEvent.Images)
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
         if (schoolEvent is null)
         {
             return NotFound();
@@ -488,7 +483,11 @@ public sealed class EventsController(
             return Forbid();
         }
 
-        var previousImageStorageKey = schoolEvent.ImageStorageKey;
+        var imageValidationProblem = await ValidateUploadedImagesAsync(request.Images, schoolEvent, cancellationToken);
+        if (imageValidationProblem is not null)
+        {
+            return BadRequest(imageValidationProblem);
+        }
 
         schoolEvent.Title = request.Title.Trim();
         schoolEvent.Description = request.Description.Trim();
@@ -496,26 +495,29 @@ public sealed class EventsController(
         schoolEvent.StartsAtUtc = request.StartsAtUtc;
         schoolEvent.EndsAtUtc = request.EndsAtUtc;
         schoolEvent.Location = NormalizeOptionalValue(request.Location);
-        schoolEvent.ImageStorageKey = ResolveImageStorageKey(request, schoolEvent.ImageStorageKey);
         schoolEvent.Capacity = request.Capacity;
         schoolEvent.Status = request.Status;
         schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
 
+        var removedPublicIds = ApplyEventImages(schoolEvent, request.Images, _timeProvider.GetUtcNow());
+
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await DeleteImageIfReplacedAsync(previousImageStorageKey, schoolEvent.ImageStorageKey, cancellationToken);
+        await DeleteImagesAsync(removedPublicIds, cancellationToken);
 
         return Ok(ToEventResponse(schoolEvent));
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
     [HttpPost("{id:guid}/publish")]
-    [ProducesResponseType<EventResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<EventResponse>> PublishEvent(Guid id, CancellationToken cancellationToken)
     {
-        var schoolEvent = await _dbContext.Events.FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        var schoolEvent = await _dbContext.Events
+            .Include(currentEvent => currentEvent.Images)
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
         if (schoolEvent is null)
         {
             return NotFound();
@@ -547,7 +549,9 @@ public sealed class EventsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<EventResponse>> CancelEvent(Guid id, CancellationToken cancellationToken)
     {
-        var schoolEvent = await _dbContext.Events.FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        var schoolEvent = await _dbContext.Events
+            .Include(currentEvent => currentEvent.Images)
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
         if (schoolEvent is null)
         {
             return NotFound();
@@ -579,7 +583,9 @@ public sealed class EventsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteEvent(Guid id, CancellationToken cancellationToken)
     {
-        var schoolEvent = await _dbContext.Events.FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        var schoolEvent = await _dbContext.Events
+            .Include(currentEvent => currentEvent.Images)
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
         if (schoolEvent is null)
         {
             return NotFound();
@@ -592,53 +598,30 @@ public sealed class EventsController(
             return Forbid();
         }
 
-        var imageStorageKey = schoolEvent.ImageStorageKey;
+        var deletedPublicIds = schoolEvent.Images.Select(image => image.PublicId).ToList();
         _dbContext.Events.Remove(schoolEvent);
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await DeleteImageIfReplacedAsync(imageStorageKey, null, cancellationToken);
+        await DeleteImagesAsync(deletedPublicIds, cancellationToken);
 
         return NoContent();
     }
 
     private Guid GetAuthenticatedUserId()
     {
-        var userId = TryGetAuthenticatedUserId();
-        if (userId is null)
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+
+        if (!Guid.TryParse(userIdValue, out var userId))
         {
             throw new InvalidOperationException("Authenticated user identifier is missing.");
         }
 
-        return userId.Value;
-    }
-
-    private Guid? TryGetAuthenticatedUserId()
-    {
-        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
-
-        return Guid.TryParse(userIdValue, out var userId) ? userId : null;
+        return userId;
     }
 
     private static string? NormalizeOptionalValue(string? value)
     {
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    }
-
-    private static string? ResolveImageStorageKey(UpsertEventRequest request, string? currentImageStorageKey)
-    {
-        return request.ImageAction switch
-        {
-            EventImageAction.Keep => currentImageStorageKey,
-            EventImageAction.Remove => null,
-            EventImageAction.Set => NormalizeOptionalValue(request.ImageUploadKey),
-            _ => currentImageStorageKey
-        };
-    }
-
-    private bool CanManageEvent(SchoolEvent schoolEvent, UserRole? currentRole, Guid? currentUserId)
-    {
-        return currentRole == UserRole.SuperAdmin ||
-               (currentRole == UserRole.Organizer && currentUserId.HasValue && schoolEvent.OrganizerId == currentUserId.Value);
     }
 
     private static bool CanManageEvents(UserRole? currentRole)
@@ -667,6 +650,165 @@ public sealed class EventsController(
         return false;
     }
 
+    private static ValidationProblemDetails? ValidateImageFile(IFormFile? file)
+    {
+        if (file is null || file.Length <= 0)
+        {
+            return CreateValidationProblemDetails(nameof(file), "Select an image to upload.");
+        }
+
+        if (file.Length > MaxImageFileSizeBytes)
+        {
+            return CreateValidationProblemDetails(nameof(file), $"Image uploads are limited to {MaxImageFileSizeBytes / (1024 * 1024)} MB.");
+        }
+
+        if (!AllowedImageContentTypes.Contains(file.ContentType))
+        {
+            return CreateValidationProblemDetails(nameof(file), "Only JPEG, PNG, and WebP images are supported.");
+        }
+
+        return null;
+    }
+
+    private async Task<ValidationProblemDetails?> ValidateUploadedImagesAsync(
+        IReadOnlyCollection<UpsertEventImageRequest> images,
+        SchoolEvent? schoolEvent,
+        CancellationToken cancellationToken)
+    {
+        if (images.Count > MaxImagesPerEvent)
+        {
+            return CreateValidationProblemDetails(nameof(UpsertEventRequest.Images), $"You can attach up to {MaxImagesPerEvent} images per event.");
+        }
+
+        if (schoolEvent is null && images.Any(image => image.Id.HasValue))
+        {
+            return CreateValidationProblemDetails(nameof(UpsertEventRequest.Images), "New events cannot reference existing event image IDs.");
+        }
+
+        if (schoolEvent is not null)
+        {
+            var existingImageIds = schoolEvent.Images.Select(image => image.Id).ToHashSet();
+            var unknownIds = images
+                .Where(image => image.Id.HasValue && !existingImageIds.Contains(image.Id.Value))
+                .Select(image => image.Id!.Value)
+                .ToList();
+
+            if (unknownIds.Count > 0)
+            {
+                return CreateValidationProblemDetails(nameof(UpsertEventRequest.Images), "One or more image references do not belong to this event.");
+            }
+        }
+
+        var publicIds = images
+            .Select(image => image.PublicId.Trim())
+            .Where(publicId => !string.IsNullOrWhiteSpace(publicId))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (publicIds.Count == 0)
+        {
+            return null;
+        }
+
+        var conflictingPublicIdsQuery = _dbContext.EventImages
+            .AsNoTracking()
+            .Where(eventImage => publicIds.Contains(eventImage.PublicId));
+
+        if (schoolEvent is not null)
+        {
+            conflictingPublicIdsQuery = conflictingPublicIdsQuery
+                .Where(eventImage => eventImage.EventId != schoolEvent.Id);
+        }
+
+        var conflictingPublicIds = await conflictingPublicIdsQuery
+            .Select(eventImage => eventImage.PublicId)
+            .ToListAsync(cancellationToken);
+
+        if (conflictingPublicIds.Count > 0)
+        {
+            return CreateValidationProblemDetails(nameof(UpsertEventRequest.Images), "One or more uploaded images are already attached to a different event.");
+        }
+
+        return null;
+    }
+
+    private static List<EventImage> BuildNewEventImages(
+        IReadOnlyList<UpsertEventImageRequest> requestImages,
+        DateTimeOffset createdAtUtc)
+    {
+        return requestImages
+            .Select((requestImage, index) => new EventImage
+            {
+                Id = Guid.NewGuid(),
+                PublicId = requestImage.PublicId.Trim(),
+                Url = requestImage.Url.Trim(),
+                SortOrder = index,
+                CreatedAtUtc = createdAtUtc
+            })
+            .ToList();
+    }
+
+    private List<string> ApplyEventImages(
+        SchoolEvent schoolEvent,
+        IReadOnlyList<UpsertEventImageRequest> requestImages,
+        DateTimeOffset createdAtUtc)
+    {
+        var existingImagesById = schoolEvent.Images.ToDictionary(image => image.Id);
+        var requestedExistingIds = requestImages
+            .Where(image => image.Id.HasValue)
+            .Select(image => image.Id!.Value)
+            .ToHashSet();
+
+        var removedImages = schoolEvent.Images
+            .Where(image => !requestedExistingIds.Contains(image.Id))
+            .ToList();
+
+        foreach (var removedImage in removedImages)
+        {
+            schoolEvent.Images.Remove(removedImage);
+            _dbContext.EventImages.Remove(removedImage);
+        }
+
+        for (var index = 0; index < requestImages.Count; index++)
+        {
+            var requestImage = requestImages[index];
+            if (requestImage.Id is Guid imageId)
+            {
+                var existingImage = existingImagesById[imageId];
+                existingImage.SortOrder = index;
+                continue;
+            }
+
+            var newImage = new EventImage
+            {
+                Id = Guid.NewGuid(),
+                EventId = schoolEvent.Id,
+                PublicId = requestImage.PublicId.Trim(),
+                Url = requestImage.Url.Trim(),
+                SortOrder = index,
+                CreatedAtUtc = createdAtUtc
+            };
+
+            schoolEvent.Images.Add(newImage);
+        }
+
+        return removedImages.Select(image => image.PublicId).ToList();
+    }
+
+    private bool CanManageEvent(SchoolEvent schoolEvent, UserRole? currentRole, Guid currentUserId)
+    {
+        return currentRole == UserRole.SuperAdmin ||
+               (currentRole == UserRole.Organizer && schoolEvent.OrganizerId == currentUserId);
+    }
+
+    private static ValidationProblemDetails CreateValidationProblemDetails(string key, string detail)
+    {
+        return new ValidationProblemDetails(new Dictionary<string, string[]>
+        {
+            [key] = [detail]
+        });
+    }
+
     private ProblemDetails CreateProblemDetails(string detail)
     {
         return new ProblemDetails
@@ -682,37 +824,32 @@ public sealed class EventsController(
         int confirmedCount = 0,
         int waitlistCount = 0)
     {
-        return EventResponse.FromEntity(schoolEvent, BuildEventImageUrl(schoolEvent), confirmedCount, waitlistCount);
+        return EventResponse.FromEntity(
+            schoolEvent,
+            schoolEvent.Images
+                .OrderBy(image => image.SortOrder)
+                .Select(image => new EventImageResponse(
+                    image.Id,
+                    image.Url,
+                    image.PublicId,
+                    image.SortOrder))
+                .ToList(),
+            confirmedCount,
+            waitlistCount);
     }
 
-    private string? BuildEventImageUrl(SchoolEvent schoolEvent)
+    private async Task DeleteImagesAsync(IEnumerable<string> publicIds, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(schoolEvent.ImageStorageKey))
+        foreach (var publicId in publicIds.Where(publicId => !string.IsNullOrWhiteSpace(publicId)).Distinct(StringComparer.Ordinal))
         {
-            return null;
-        }
-
-        return $"{Request.Scheme}://{Request.Host}/api/events/{schoolEvent.Id}/image";
-    }
-
-    private async Task DeleteImageIfReplacedAsync(
-        string? previousImageStorageKey,
-        string? currentImageStorageKey,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(previousImageStorageKey) ||
-            string.Equals(previousImageStorageKey, currentImageStorageKey, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        try
-        {
-            await _eventImageStorage.DeleteAsync(previousImageStorageKey, cancellationToken);
-        }
-        catch (Exception exception)
-        {
-            _logger.LogWarning(exception, "Failed to delete stale event image {ImageStorageKey}.", previousImageStorageKey);
+            try
+            {
+                await _eventImageStorage.DeleteAsync(publicId, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception, "Failed to delete stale event image {PublicId}.", publicId);
+            }
         }
     }
 
