@@ -5,6 +5,8 @@ import type {
   AuthState,
   EventApiResponse,
   EventFilters,
+  EventImage,
+  EventImageInput,
   EventInput,
   EventStatus,
   Registration,
@@ -60,9 +62,9 @@ export async function fetchEvent(id: string, auth: AuthState) {
   return normalizeEvent((await response.json()) as EventApiResponse)
 }
 
-export async function uploadEventImage(auth: AuthState, file: File) {
+export async function uploadEventImages(auth: AuthState, files: File[]) {
   const formData = new FormData()
-  formData.set("file", file)
+  files.forEach((file) => formData.append("files", file))
 
   const response = await fetch(`${apiBaseUrl}/api/events/images`, {
     method: "POST",
@@ -71,21 +73,20 @@ export async function uploadEventImage(auth: AuthState, file: File) {
   })
 
   if (!response.ok) {
-    throw await toApiError(response, "Unable to upload the event image.")
+    throw await toApiError(response, "Unable to upload the event images.")
   }
 
-  const payload = (await response.json()) as { imageUploadKey?: unknown }
-  const imageUploadKey = normalizeScalarValue(payload.imageUploadKey)
-  if (!imageUploadKey) {
+  const payload = (await response.json()) as Array<Record<string, unknown>>
+  const uploadedImages = payload.map(normalizeUploadedEventImage)
+  if (uploadedImages.length !== files.length) {
     throw new ApiError(500, "The event image upload response was invalid.")
   }
 
-  return { imageUploadKey }
+  return uploadedImages
 }
 
 export async function upsertEvent(auth: AuthState, input: EventInput, eventId?: string) {
-  const uploadedImage = input.imageFile ? await uploadEventImage(auth, input.imageFile) : null
-  const imageAction = input.imageFile ? 1 : input.imageAction === "remove" ? 2 : 0
+  const images = await buildEventImagePayload(auth, input.images)
 
   const response = await fetch(eventId ? `${apiBaseUrl}/api/events/${eventId}` : `${apiBaseUrl}/api/events`, {
     method: eventId ? "PUT" : "POST",
@@ -100,8 +101,7 @@ export async function upsertEvent(auth: AuthState, input: EventInput, eventId?: 
       startsAtUtc: new Date(input.startsAt).toISOString(),
       endsAtUtc: new Date(input.endsAt).toISOString(),
       location: input.location.trim() || null,
-      imageAction,
-      imageUploadKey: uploadedImage?.imageUploadKey ?? null,
+      images,
       capacity: Number(input.capacity),
       status: statusToNumber(input.status ?? "DRAFT"),
     }),
@@ -128,7 +128,7 @@ export async function publishEvent(auth: AuthState, event: SchoolEvent) {
     throw await toApiError(response, "Unable to publish the event.")
   }
 
-  return upsertEvent(auth, { ...event, status: "PUBLISHED" }, event.id)
+  return upsertEvent(auth, toEventInput(event, "PUBLISHED"), event.id)
 }
 
 export async function cancelEvent(auth: AuthState, event: SchoolEvent) {
@@ -145,7 +145,7 @@ export async function cancelEvent(auth: AuthState, event: SchoolEvent) {
     throw await toApiError(response, "Unable to cancel the event.")
   }
 
-  return upsertEvent(auth, { ...event, status: "CANCELLED" }, event.id)
+  return upsertEvent(auth, toEventInput(event, "CANCELLED"), event.id)
 }
 
 export async function registerForEvent(auth: AuthState, eventId: string) {
@@ -370,6 +370,8 @@ export function buildNotificationStreamUrl(token: string) {
 }
 
 export function normalizeEvent(event: EventApiResponse): SchoolEvent {
+  const normalizedImages = normalizeEventImages(event.images)
+  const legacyImageUrl = normalizeScalarValue(event.imageUrl)
   return {
     id: normalizeScalarValue(event.id),
     organizerId: normalizeScalarValue(event.organizerId),
@@ -379,7 +381,12 @@ export function normalizeEvent(event: EventApiResponse): SchoolEvent {
     startsAt: normalizeScalarValue(event.startsAtUtc),
     endsAt: normalizeScalarValue(event.endsAtUtc),
     location: normalizeScalarValue(event.location),
-    imageUrl: normalizeScalarValue(event.imageUrl),
+    images:
+      normalizedImages.length > 0
+        ? normalizedImages
+        : legacyImageUrl
+          ? [{ id: "", url: legacyImageUrl, publicId: "", displayOrder: 0 }]
+          : [],
     capacity: normalizeOptionalNumber(event.capacity) ?? 0,
     status: normalizeEventStatus(event.status),
     createdAt: normalizeScalarValue(event.createdAtUtc),
@@ -457,6 +464,82 @@ function normalizeNotificationMessage(entry: Record<string, unknown>): Notificat
     payload: isObjectRecord(entry.payload) ? entry.payload : {},
     createdAt: normalizeScalarValue(entry.createdAtUtc),
     readAt: normalizeScalarValue(entry.readAtUtc) || undefined,
+  }
+}
+
+async function buildEventImagePayload(auth: AuthState, images: EventImageInput[]) {
+  const filesToUpload = images
+    .map((image) => image.file)
+    .filter((file): file is File => Boolean(file))
+  const uploadedImages = filesToUpload.length > 0 ? await uploadEventImages(auth, filesToUpload) : []
+  let uploadedIndex = 0
+
+  return images.map((image) => {
+    if (image.file) {
+      const uploadedImage = uploadedImages[uploadedIndex++]
+      return {
+        publicId: uploadedImage.publicId,
+        url: uploadedImage.url,
+      }
+    }
+
+    return {
+      id: image.id,
+      publicId: (image.publicId || "").trim(),
+      url: image.url.trim(),
+    }
+  })
+}
+
+function normalizeEventImages(images: unknown): EventImage[] {
+  if (!Array.isArray(images)) {
+    return []
+  }
+
+  return images
+    .map((image) => normalizeEventImage(image))
+    .filter((image): image is EventImage => image !== null)
+    .sort((left, right) => left.displayOrder - right.displayOrder)
+}
+
+function normalizeEventImage(image: unknown): EventImage | null {
+  if (!isObjectRecord(image)) {
+    return null
+  }
+
+  return {
+    id: normalizeScalarValue(image.id),
+    url: normalizeScalarValue(image.url),
+    publicId: normalizeScalarValue(image.publicId),
+    displayOrder: normalizeOptionalNumber(image.displayOrder) ?? 0,
+  }
+}
+
+function normalizeUploadedEventImage(entry: Record<string, unknown>) {
+  const publicId = normalizeScalarValue(entry.publicId)
+  const url = normalizeScalarValue(entry.url)
+  if (!publicId || !url) {
+    throw new ApiError(500, "The event image upload response was invalid.")
+  }
+
+  return { publicId, url }
+}
+
+function toEventInput(event: SchoolEvent, status: EventStatus): EventInput {
+  return {
+    title: event.title,
+    description: event.description,
+    category: event.category,
+    startsAt: event.startsAt,
+    endsAt: event.endsAt,
+    location: event.location,
+    capacity: event.capacity,
+    status,
+    images: event.images.map((image) => ({
+      id: image.id,
+      url: image.url,
+      publicId: image.publicId,
+    })),
   }
 }
 

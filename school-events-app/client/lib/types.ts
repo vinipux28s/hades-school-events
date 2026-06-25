@@ -12,6 +12,7 @@ export type AuthUser = {
 
 export type AuthResponse = {
   accessToken: string
+  refreshToken: string
   expiresAtUtc: string
   user: AuthUser
 }
@@ -35,6 +36,13 @@ export interface User {
 
 export type EventStatus = "DRAFT" | "PUBLISHED" | "CANCELLED"
 
+export interface EventImage {
+  id: string
+  url: string
+  publicId: string
+  displayOrder: number
+}
+
 export interface SchoolEvent {
   id: string
   organizerId: string
@@ -44,7 +52,7 @@ export interface SchoolEvent {
   startsAt: string
   endsAt: string
   location: string
-  imageUrl: string
+  images: EventImage[]
   capacity: number
   status: EventStatus
   createdAt: string
@@ -171,8 +179,14 @@ export type EventInput = {
   location: string
   capacity: number
   status?: EventStatus
-  imageAction?: "keep" | "remove"
-  imageFile?: File | null
+  images: EventImageInput[]
+}
+
+export type EventImageInput = {
+  id?: string
+  url: string
+  publicId?: string
+  file?: File | null
 }
 
 export type EventApiResponse = {
@@ -184,6 +198,7 @@ export type EventApiResponse = {
   startsAtUtc: unknown
   endsAtUtc: unknown
   location: unknown
+  images?: unknown
   imageUrl?: unknown
   capacity: unknown
   status: unknown
