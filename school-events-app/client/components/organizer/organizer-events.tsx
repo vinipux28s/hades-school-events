@@ -159,7 +159,7 @@ export function OrganizerEvents() {
                   className={`flex cursor-pointer flex-col overflow-hidden transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
                   onClick={() => navigate(`/dashboard/manage?event=${event.id}`)}
                 >
-                  <EventImage src={event.imageUrl} alt={event.title} className="aspect-[16/10] w-full" />
+                  <EventImage src={event.images[0]?.url} alt={event.title} className="aspect-[16/10] w-full" />
                   <CardHeader>
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>

@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { EventImage } from "@/components/events/event-image"
+import { EventImageGallery } from "@/components/events/event-image-gallery"
 import { CapacityMeter } from "@/components/student/student-catalog"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
@@ -50,7 +50,7 @@ export function StudentPreviewDialog({ open, onOpenChange, event }: Props) {
         )}
 
         <div className="rounded-lg border bg-card p-4">
-          <EventImage src={event.imageUrl} alt={event.title} className="aspect-[16/9] w-full rounded-xl" />
+          <EventImageGallery images={event.images} alt={event.title} />
           <h3 className="mt-4 text-lg font-semibold leading-snug text-pretty">{event.title}</h3>
           <p className="mt-1 text-sm text-muted-foreground text-pretty">
             {event.description || "No description provided."}

@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { EventImage } from "@/components/events/event-image"
+import { EventImageGallery } from "@/components/events/event-image-gallery"
 import {
   Table,
   TableBody,
@@ -45,7 +45,7 @@ export function EventRegistrationsDialog({ open, onOpenChange, event }: Props) {
           </DialogDescription>
         </DialogHeader>
 
-        <EventImage src={event.imageUrl} alt={event.title} className="aspect-[16/7] w-full rounded-xl" />
+        <EventImageGallery images={event.images} alt={event.title} />
 
         <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold">Confirmed</h3>

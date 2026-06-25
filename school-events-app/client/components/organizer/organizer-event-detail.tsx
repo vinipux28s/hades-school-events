@@ -4,7 +4,7 @@ import { ArrowUpRight, CalendarClock, MapPin, Users } from "lucide-react"
 import type { Registration, SchoolEvent } from "@/lib/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
-import { EventImage } from "@/components/events/event-image"
+import { EventImageGallery } from "@/components/events/event-image-gallery"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -32,7 +32,7 @@ export function OrganizerEventDetail({
 
   return (
     <Card className="overflow-hidden">
-      <EventImage src={event.imageUrl} alt={event.title} className="aspect-[16/8] w-full" />
+      <EventImageGallery images={event.images} alt={event.title} />
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
@@ -141,7 +141,7 @@ export function OrganizerEventDetail({
           </TabsContent>
           <TabsContent value="student" className="pt-4">
             <div className="rounded-lg border bg-card p-4">
-              <EventImage src={event.imageUrl} alt={event.title} className="aspect-[16/9] w-full rounded-xl" />
+              <EventImageGallery images={event.images} alt={event.title} />
               <h3 className="mt-4 text-lg font-semibold leading-snug text-pretty">{event.title}</h3>
               <p className="mt-1 text-sm text-muted-foreground text-pretty">
                 {event.description || "No description provided."}
