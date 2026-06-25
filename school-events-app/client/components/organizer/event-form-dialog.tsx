@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { ApiError, useStore } from "@/lib/store"
 import type { EventInput, SchoolEvent } from "@/lib/types"
@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Field, FieldGroup, FieldLabel, FieldDescription } from "@/components/ui/field"
+import { EventImage } from "@/components/events/event-image"
 import { fromLocalInputValue, toLocalInputValue } from "@/lib/format"
 
 interface Props {
@@ -44,7 +45,21 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
   )
   const [location, setLocation] = useState(event?.location ?? "")
   const [capacity, setCapacity] = useState(String(event?.capacity ?? 30))
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imageAction, setImageAction] = useState<"keep" | "remove">("keep")
+  const [previewUrl, setPreviewUrl] = useState(event?.imageUrl ?? "")
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!imageFile) {
+      setPreviewUrl(imageAction === "remove" ? "" : event?.imageUrl ?? "")
+      return
+    }
+
+    const objectUrl = URL.createObjectURL(imageFile)
+    setPreviewUrl(objectUrl)
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [event?.imageUrl, imageAction, imageFile])
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -58,6 +73,8 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
       location,
       capacity: Number.parseInt(capacity, 10),
       status: event?.status ?? "DRAFT",
+      imageAction,
+      imageFile,
     }
     try {
       if (isEdit && event) {
@@ -78,7 +95,7 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit draft event" : "Create draft event"}</DialogTitle>
           <DialogDescription>
@@ -88,6 +105,41 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
 
         <form onSubmit={onSubmit} id="event-form">
           <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="ev-image">Event image</FieldLabel>
+              <EventImage src={previewUrl} alt={title || "Event image preview"} className="aspect-[16/9] w-full rounded-xl" />
+              <Input
+                id="ev-image"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null
+                  setImageFile(file)
+                  setImageAction("keep")
+                }}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => document.getElementById("ev-image")?.click()}>
+                  {previewUrl ? "Replace image" : "Choose image"}
+                </Button>
+                {previewUrl && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setImageFile(null)
+                      setImageAction("remove")
+                      const input = document.getElementById("ev-image") as HTMLInputElement | null
+                      if (input) input.value = ""
+                    }}
+                  >
+                    Remove image
+                  </Button>
+                )}
+              </div>
+              <FieldDescription>JPEG, PNG, or WebP up to 10 MB.</FieldDescription>
+            </Field>
             <Field>
               <FieldLabel htmlFor="ev-title">Title</FieldLabel>
               <Input
