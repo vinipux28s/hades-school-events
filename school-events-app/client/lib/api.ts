@@ -60,7 +60,33 @@ export async function fetchEvent(id: string, auth: AuthState) {
   return normalizeEvent((await response.json()) as EventApiResponse)
 }
 
+export async function uploadEventImage(auth: AuthState, file: File) {
+  const formData = new FormData()
+  formData.set("file", file)
+
+  const response = await fetch(`${apiBaseUrl}/api/events/images`, {
+    method: "POST",
+    headers: buildHeaders(auth),
+    body: formData,
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to upload the event image.")
+  }
+
+  const payload = (await response.json()) as { imageUploadKey?: unknown }
+  const imageUploadKey = normalizeScalarValue(payload.imageUploadKey)
+  if (!imageUploadKey) {
+    throw new ApiError(500, "The event image upload response was invalid.")
+  }
+
+  return { imageUploadKey }
+}
+
 export async function upsertEvent(auth: AuthState, input: EventInput, eventId?: string) {
+  const uploadedImage = input.imageFile ? await uploadEventImage(auth, input.imageFile) : null
+  const imageAction = input.imageFile ? 1 : input.imageAction === "remove" ? 2 : 0
+
   const response = await fetch(eventId ? `${apiBaseUrl}/api/events/${eventId}` : `${apiBaseUrl}/api/events`, {
     method: eventId ? "PUT" : "POST",
     headers: {
@@ -74,6 +100,8 @@ export async function upsertEvent(auth: AuthState, input: EventInput, eventId?: 
       startsAtUtc: new Date(input.startsAt).toISOString(),
       endsAtUtc: new Date(input.endsAt).toISOString(),
       location: input.location.trim() || null,
+      imageAction,
+      imageUploadKey: uploadedImage?.imageUploadKey ?? null,
       capacity: Number(input.capacity),
       status: statusToNumber(input.status ?? "DRAFT"),
     }),
@@ -351,6 +379,7 @@ export function normalizeEvent(event: EventApiResponse): SchoolEvent {
     startsAt: normalizeScalarValue(event.startsAtUtc),
     endsAt: normalizeScalarValue(event.endsAtUtc),
     location: normalizeScalarValue(event.location),
+    imageUrl: normalizeScalarValue(event.imageUrl),
     capacity: normalizeOptionalNumber(event.capacity) ?? 0,
     status: normalizeEventStatus(event.status),
     createdAt: normalizeScalarValue(event.createdAtUtc),

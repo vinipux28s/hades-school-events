@@ -44,6 +44,7 @@ export interface SchoolEvent {
   startsAt: string
   endsAt: string
   location: string
+  imageUrl: string
   capacity: number
   status: EventStatus
   createdAt: string
@@ -170,6 +171,8 @@ export type EventInput = {
   location: string
   capacity: number
   status?: EventStatus
+  imageAction?: "keep" | "remove"
+  imageFile?: File | null
 }
 
 export type EventApiResponse = {
@@ -181,6 +184,7 @@ export type EventApiResponse = {
   startsAtUtc: unknown
   endsAtUtc: unknown
   location: unknown
+  imageUrl?: unknown
   capacity: unknown
   status: unknown
   createdAtUtc: unknown
