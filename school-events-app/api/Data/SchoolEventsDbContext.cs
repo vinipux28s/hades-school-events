@@ -13,6 +13,8 @@ public sealed class SchoolEventsDbContext(DbContextOptions<SchoolEventsDbContext
 
     public DbSet<SchoolEvent> Events => Set<SchoolEvent>();
 
+    public DbSet<EventImage> EventImages => Set<EventImage>();
+
     public DbSet<Booking> Bookings => Set<Booking>();
 
     public DbSet<NotificationJob> NotificationJobs => Set<NotificationJob>();

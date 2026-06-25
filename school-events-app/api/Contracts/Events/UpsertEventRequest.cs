@@ -29,10 +29,7 @@ public sealed class UpsertEventRequest : IValidatableObject
     [MaxLength(300)]
     public string? Location { get; set; }
 
-    [MaxLength(512)]
-    public string? ImageUploadKey { get; set; }
-
-    public EventImageAction ImageAction { get; set; } = EventImageAction.Keep;
+    public List<UpsertEventImageRequest> Images { get; set; } = [];
 
     [Range(1, int.MaxValue)]
     public int Capacity { get; set; }
@@ -50,25 +47,59 @@ public sealed class UpsertEventRequest : IValidatableObject
                 [nameof(StartsAtUtc), nameof(EndsAtUtc)]);
         }
 
-        if (ImageAction == EventImageAction.Set && string.IsNullOrWhiteSpace(ImageUploadKey))
+        if (Images.Count > 10)
         {
             yield return new ValidationResult(
-                "ImageUploadKey is required when ImageAction is Set.",
-                [nameof(ImageUploadKey), nameof(ImageAction)]);
+                "You can attach up to 10 images per event.",
+                [nameof(Images)]);
         }
 
-        if (ImageAction != EventImageAction.Set && !string.IsNullOrWhiteSpace(ImageUploadKey))
+        if (Images.Any(image => string.IsNullOrWhiteSpace(image.Url) || string.IsNullOrWhiteSpace(image.PublicId)))
         {
             yield return new ValidationResult(
-                "ImageUploadKey can only be provided when ImageAction is Set.",
-                [nameof(ImageUploadKey), nameof(ImageAction)]);
+                "Each event image must include both Url and PublicId.",
+                [nameof(Images)]);
+        }
+
+        var duplicateIds = Images
+            .Where(image => image.Id.HasValue)
+            .GroupBy(image => image.Id)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToList();
+
+        if (duplicateIds.Count > 0)
+        {
+            yield return new ValidationResult(
+                "Existing event images may only be referenced once.",
+                [nameof(Images)]);
+        }
+
+        var duplicatePublicIds = Images
+            .Select(image => image.PublicId.Trim())
+            .GroupBy(publicId => publicId, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToList();
+
+        if (duplicatePublicIds.Count > 0)
+        {
+            yield return new ValidationResult(
+                "Each event image must be unique.",
+                [nameof(Images)]);
         }
     }
 }
 
-public enum EventImageAction
+public sealed class UpsertEventImageRequest
 {
-    Keep = 0,
-    Set = 1,
-    Remove = 2
+    public Guid? Id { get; set; }
+
+    [Required]
+    [MaxLength(255)]
+    public string PublicId { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(2000)]
+    public string Url { get; set; } = string.Empty;
 }

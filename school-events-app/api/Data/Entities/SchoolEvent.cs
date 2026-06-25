@@ -20,8 +20,6 @@ public sealed class SchoolEvent
 
     public string? Location { get; set; }
 
-    public string? ImageStorageKey { get; set; }
-
     public int Capacity { get; set; }
 
     public EventStatus Status { get; set; } = EventStatus.Draft;
@@ -31,6 +29,8 @@ public sealed class SchoolEvent
     public DateTimeOffset UpdatedAtUtc { get; set; }
 
     public User Organizer { get; set; } = null!;
+
+    public ICollection<EventImage> Images { get; set; } = new List<EventImage>();
 
     public ICollection<Booking> Bookings { get; set; } = new List<Booking>();
 }
