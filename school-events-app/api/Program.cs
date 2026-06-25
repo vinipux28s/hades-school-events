@@ -5,14 +5,15 @@ using api.Data;
 using api.Data.Seeding;
 using api.Data.Entities;
 using api.Options;
-using api.Services.Notifications;
 using api.Services.Auth;
+using api.Services.EventImages;
+using api.Services.Notifications;
 using dotenv.net;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
@@ -78,11 +79,15 @@ builder.Services
     .Bind(builder.Configuration.GetSection(SuperAdminSeedOptions.SectionName))
     .ValidateDataAnnotations()
     .ValidateOnStart();
+builder.Services
+    .AddOptions<S3StorageOptions>()
+    .Bind(builder.Configuration.GetSection(S3StorageOptions.SectionName));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<INotificationOutbox, NotificationOutbox>();
+builder.Services.AddSingleton<IEventImageStorage, S3EventImageStorage>();
 builder.Services.AddSingleton<IUserRoleCache, UserRoleCache>();
 builder.Services.AddScoped<SuperAdminSeedInitializer>();
 builder.Services.AddHttpClient(AuthHttpClientNames.Google);
