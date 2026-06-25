@@ -23,6 +23,7 @@ import { MyRegistrations } from "@/components/student/my-registrations"
 import { OrganizerEvents } from "@/components/organizer/organizer-events"
 import { OrganizerEventPage } from "@/components/organizer/organizer-event-page"
 import { ActivityCenter } from "@/components/notifications/activity-center"
+import { NotificationDetailPage } from "@/components/notifications/notification-detail"
 import { ProfilePanel } from "@/components/profile-panel"
 
 type View = "events" | "registrations" | "manage" | "activity" | "profile"
@@ -32,7 +33,9 @@ export function AppShell() {
   const isOrganizer = currentUser?.role === "organizer" || currentUser?.role === "superadmin"
   const view = resolveView(route, isOrganizer)
 
-  const notificationCount = currentUser ? state.notifications.length : 0
+  const unreadNotificationCount = currentUser
+    ? state.notifications.filter((notification) => !notification.readAt).length
+    : 0
 
   const studentNav: { id: View; label: string; icon: typeof LayoutGrid }[] = [
     { id: "events", label: "Browse Events", icon: LayoutGrid },
@@ -115,7 +118,7 @@ export function AppShell() {
             {nav.map((item) => {
               const Icon = item.icon
               const active = view === item.id
-              const showCount = item.id === "activity" && notificationCount > 0
+              const showCount = item.id === "activity" && unreadNotificationCount > 0
               return (
                 <button
                   key={item.id}
@@ -132,7 +135,7 @@ export function AppShell() {
                   {item.label}
                   {showCount && (
                     <span className="flex size-5 items-center justify-center rounded-full bg-info text-[0.65rem] font-mono text-info-foreground">
-                      {notificationCount}
+                      {unreadNotificationCount}
                     </span>
                   )}
                 </button>
@@ -147,7 +150,12 @@ export function AppShell() {
         {view === "registrations" && <MyRegistrations />}
         {view === "manage" &&
           (route.startsWith("/dashboard/manage/event") ? <OrganizerEventPage /> : <OrganizerEvents />)}
-        {view === "activity" && <ActivityCenter />}
+        {view === "activity" &&
+          (route.startsWith("/dashboard/activity/notification") ? (
+            <NotificationDetailPage />
+          ) : (
+            <ActivityCenter />
+          ))}
         {view === "profile" && <ProfilePanel />}
       </main>
     </div>

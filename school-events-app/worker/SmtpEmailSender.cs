@@ -3,6 +3,7 @@ using api.Data.Entities;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Options;
 using MimeKit;
 
 namespace worker;
@@ -12,7 +13,12 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IOptionsMonitor<SmtpOptions> _smtpOptions = smtpOptions;
 
-    public async Task SendAsync(NotificationJob job, User recipient, CancellationToken cancellationToken)
+    public async Task SendAsync(
+        NotificationJob job,
+        User recipient,
+        Guid inboxMessageId,
+        string clientBaseUrl,
+        CancellationToken cancellationToken)
     {
         var options = _smtpOptions.CurrentValue;
         if (!options.IsConfigured())
@@ -29,7 +35,7 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
 
         var bodyBuilder = new BodyBuilder
         {
-            HtmlBody = BuildHtmlBody(job, recipient)
+            HtmlBody = BuildHtmlBody(job, recipient, inboxMessageId, clientBaseUrl)
         };
         message.Body = bodyBuilder.ToMessageBody();
 
@@ -40,12 +46,13 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
         await client.DisconnectAsync(true, cancellationToken);
     }
 
-    private static string BuildHtmlBody(NotificationJob job, User recipient)
+    private static string BuildHtmlBody(NotificationJob job, User recipient, Guid inboxMessageId, string clientBaseUrl)
     {
         var details = TryExtractDetails(job.PayloadJson);
         var eventTitle = details.TryGetValue("eventTitle", out var title) ? title : null;
         var startsAt = details.TryGetValue("startsAtUtc", out var startsAtUtc) ? startsAtUtc : null;
         var location = details.TryGetValue("location", out var locationValue) ? locationValue : null;
+        var notificationUrl = $"{clientBaseUrl}/dashboard/activity/notification?id={inboxMessageId}";
 
         return $"""
         <!DOCTYPE html>
@@ -66,6 +73,9 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
                       <p style="margin:0 0 16px 0;font-size:16px;">Hello {EscapeHtml(string.IsNullOrWhiteSpace(recipient.DisplayName) ? recipient.Email : recipient.DisplayName)},</p>
                       <p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;">{EscapeHtml(job.Body)}</p>
                       {BuildFactsTable(eventTitle, startsAt, location)}
+                      <p style="margin:24px 0 0 0;">
+                        <a href="{EscapeHtml(notificationUrl)}" style="display:inline-block;padding:12px 20px;background:#153448;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">View notification</a>
+                      </p>
                     </td>
                   </tr>
                 </table>

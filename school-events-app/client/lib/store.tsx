@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react"
 import {
@@ -23,6 +24,7 @@ import {
   fetchOrganizerWaitlist,
   publishEvent as publishEventRequest,
   registerForEvent as registerForEventRequest,
+  markAllNotificationsRead as markAllNotificationsReadRequest,
   saveNotificationPreferences,
   updateProfile as updateProfileRequest,
   updateAdminUserRole,
@@ -100,6 +102,7 @@ interface StoreContextValue {
   cancelRegistration: (registrationId: string) => Promise<void>
   resetData: () => Promise<void>
   markNotificationRead: (id: string) => Promise<void>
+  markAllNotificationsRead: () => Promise<void>
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null)
@@ -378,6 +381,42 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         notifications: mergeNotifications(current.notifications, [notification]),
       }))
 
+      // If the notification carries a booking/registration payload for the current user,
+      // merge it into local registrations so the UI updates (promotion -> confirmed etc.).
+      try {
+        const payload = notification.payload as any
+        const incomingBookingId = (payload && (payload.bookingId || (payload.data && payload.data.bookingId))) as string | undefined
+        const incomingEventId = payload && (payload.eventId || (payload.data && payload.data.eventId))
+        if (incomingBookingId && incomingEventId && auth.user) {
+          const statusRaw = payload.status ?? (payload.data && payload.data.status)
+          const mappedStatus =
+            statusRaw === 1 || statusRaw === "1" || statusRaw === "CONFIRMED" || statusRaw === "Confirmed"
+              ? "CONFIRMED"
+              : statusRaw === 2 || statusRaw === "2" || statusRaw === "WAITLISTED" || statusRaw === "Waitlisted"
+              ? "WAITLISTED"
+              : "CONFIRMED"
+
+          const registration: Registration = {
+            id: incomingBookingId,
+            eventId: incomingEventId,
+            userId: auth.user.id,
+            eventTitle: payload.eventTitle || payload.title || "",
+            userName: auth.user.displayName || auth.user.email,
+            userEmail: auth.user.email || "",
+            status: mappedStatus as Registration["status"],
+            registeredAt: payload.registeredAtUtc || payload.confirmedAtUtc || new Date().toISOString(),
+            waitlistPosition: payload.waitlistPosition ?? payload.position ?? null,
+            startsAt: payload.startsAtUtc || "",
+            endsAt: payload.endsAtUtc || "",
+            location: payload.location || "",
+          }
+
+          mergeRegistrations([registration])
+        }
+      } catch (err) {
+        console.debug("Failed to merge registration from notification", err)
+      }
+
       const bookingId = (notification.payload && ((notification.payload as any).bookingId || ((notification.payload as any).data && (notification.payload as any).data.bookingId))) as string | undefined
 
       if (notification.type === "UserRoleDemoted") {
@@ -573,6 +612,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [auth, withSessionHandling],
   )
 
+  const markAllNotificationsRead = useCallback(
+    async () => {
+      return withSessionHandling(async () => {
+        await markAllNotificationsReadRequest(auth)
+        const now = new Date().toISOString()
+        setState((current) => ({
+          ...current,
+          notifications: current.notifications.map((n) => (n.readAt ? n : { ...n, readAt: now })),
+        }))
+      })
+    },
+    [auth, withSessionHandling],
+  )
+
   const setUserRole = useCallback(
     async (userId: string, role: User["role"]) => {
       return withSessionHandling(async () => {
@@ -712,6 +765,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     updateProfile,
     updateNotificationPreferences,
     markNotificationRead,
+    markAllNotificationsRead,
     setUserRole,
     createEvent,
     updateEvent,

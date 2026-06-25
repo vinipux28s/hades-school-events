@@ -5,6 +5,7 @@ using api.Data.Entities;
 using api.Data.Enums;
 using api.Services.Notifications;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace worker;
@@ -14,6 +15,7 @@ public sealed class Worker(
     IServiceScopeFactory scopeFactory,
     IEmailSender emailSender,
     IConfiguration configuration,
+    IOptionsMonitor<AppOptions> appOptions,
     TimeProvider timeProvider) : BackgroundService
 {
     private static readonly TimeSpan RecoverySweepInterval = TimeSpan.FromMinutes(5);
@@ -24,6 +26,7 @@ public sealed class Worker(
     private readonly string? _connectionString = configuration.GetConnectionString("DefaultConnection");
     private readonly SemaphoreSlim _processLock = new(1, 1);
     private readonly IEmailSender _emailSender = emailSender;
+    private readonly IOptionsMonitor<AppOptions> _appOptions = appOptions;
     private readonly Channel<bool> _pendingJobSignals = Channel.CreateUnbounded<bool>();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -191,48 +194,8 @@ public sealed class Worker(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        // Publish lightweight event counters update for dashboards to consume via SSE
-        try
-        {
-            if (job.EventId.HasValue && (job.Type == NotificationJobType.RegistrationConfirmed
-                || job.Type == NotificationJobType.RegistrationWaitlisted
-                || job.Type == NotificationJobType.WaitlistPromoted
-                || job.Type == NotificationJobType.RegistrationCancelled
-                || job.Type == NotificationJobType.WaitlistPositionChanged))
-            {
-                var confirmedCount = await dbContext.Bookings.CountAsync(
-                    b => b.EventId == job.EventId && b.Status == BookingStatus.Confirmed,
-                    cancellationToken);
-                var waitlistCount = await dbContext.Bookings.CountAsync(
-                    b => b.EventId == job.EventId && b.Status == BookingStatus.Waitlisted,
-                    cancellationToken);
 
-                var payload = JsonSerializer.Serialize(new
-                {
-                    eventId = job.EventId.Value,
-                    confirmedCount,
-                    waitlistCount
-                });
-
-                try
-                {
-                    await using var conn = new NpgsqlConnection(_connectionString);
-                    await conn.OpenAsync(cancellationToken);
-                    await using var cmd = conn.CreateCommand();
-                    cmd.CommandText = "SELECT pg_notify('event_counters_updated', @payload);";
-                    cmd.Parameters.AddWithValue("payload", payload);
-                    await cmd.ExecuteNonQueryAsync(cancellationToken);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Failed to notify event_counters_updated for event {EventId}", job.EventId);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to build event counters payload for job {JobId}", job.Id);
-        }
+        
     }
 
     private async Task ProcessPendingOutboxJobsAsync(CancellationToken cancellationToken)
@@ -526,8 +489,16 @@ public sealed class Worker(
         logger.LogDebug("DeliverToUserAsync: job {JobId} to user {UserId} type {Type}", job.Id, userId, job.Type);
         var preference = await GetOrCreatePreferenceAsync(dbContext, userId, cancellationToken);
         var forceSecurityNotice = job.Type == NotificationJobType.UserRoleDemoted;
+        var sendEmail = ShouldSendEmail(job.Type) && preference.EmailEnabled;
+        var deliverInApp = forceSecurityNotice || preference.PushEnabled;
 
-        if (ShouldSendEmail(job.Type) && preference.EmailEnabled)
+        Guid? inboxMessageId = null;
+        if (sendEmail || deliverInApp)
+        {
+            inboxMessageId = await EnsureInboxMessageAsync(dbContext, job, userId, cancellationToken);
+        }
+
+        if (sendEmail)
         {
             var emailAlreadyLogged = await HasDeliveryLogAsync(dbContext, job.Id, userId, NotificationChannel.Email, cancellationToken);
             if (!emailAlreadyLogged)
@@ -539,7 +510,8 @@ public sealed class Worker(
 
                 try
                 {
-                    await _emailSender.SendAsync(job, recipient, cancellationToken);
+                    var clientBaseUrl = _appOptions.CurrentValue.ClientBaseUrl.TrimEnd('/');
+                    await _emailSender.SendAsync(job, recipient, inboxMessageId!.Value, clientBaseUrl, cancellationToken);
                     await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Email, cancellationToken);
                     await dbContext.SaveChangesAsync(cancellationToken);
                     logger.LogInformation("Email sent for job {JobId} to user {UserId} ({Email})", job.Id, userId, recipient.Email);
@@ -547,38 +519,48 @@ public sealed class Worker(
                 catch (Exception ex)
                 {
                     logger.LogError(ex, "Failed to send email for job {JobId} to user {UserId}", job.Id, userId);
-                    // continue delivery path but surface error to job processor
                     throw;
                 }
             }
         }
 
-        if (forceSecurityNotice || preference.PushEnabled)
+        if (deliverInApp)
         {
-            var alreadyQueued = await dbContext.NotificationInboxMessages.AnyAsync(
-                message => message.JobId == job.Id && message.UserId == userId,
-                cancellationToken);
-
-            if (!alreadyQueued)
-            {
-                dbContext.NotificationInboxMessages.Add(new NotificationInboxMessage
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = userId,
-                    JobId = job.Id,
-                    Type = job.Type,
-                    Subject = job.Subject,
-                    Body = job.Body,
-                    PayloadJson = job.PayloadJson,
-                    CreatedAtUtc = timeProvider.GetUtcNow()
-                });
-                logger.LogDebug("Queued in-app message for job {JobId} user {UserId}", job.Id, userId);
-            }
-
             await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.InApp, cancellationToken);
             await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Push, cancellationToken);
             logger.LogInformation("Delivery logs added for job {JobId} user {UserId}", job.Id, userId);
         }
+    }
+
+    private async Task<Guid> EnsureInboxMessageAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob job,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var existing = await dbContext.NotificationInboxMessages
+            .FirstOrDefaultAsync(message => message.JobId == job.Id && message.UserId == userId, cancellationToken);
+
+        if (existing is not null)
+        {
+            return existing.Id;
+        }
+
+        var inboxMessage = new NotificationInboxMessage
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            JobId = job.Id,
+            Type = job.Type,
+            Subject = job.Subject,
+            Body = job.Body,
+            PayloadJson = job.PayloadJson,
+            CreatedAtUtc = timeProvider.GetUtcNow()
+        };
+        dbContext.NotificationInboxMessages.Add(inboxMessage);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        logger.LogDebug("Queued in-app message {MessageId} for job {JobId} user {UserId}", inboxMessage.Id, job.Id, userId);
+        return inboxMessage.Id;
     }
 
     private static bool ShouldSendEmail(NotificationJobType jobType)

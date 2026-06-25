@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react"
 import type React from "react"
-import { Bell, Check, Mail, Radio, Save, ShieldAlert } from "lucide-react"
+import { Bell, Check, CheckCheck, Mail, Radio, Save, ShieldAlert } from "lucide-react"
 import { useStore } from "@/lib/store"
-import type { NotificationPreferences } from "@/lib/types"
+import type { NotificationMessage, NotificationPreferences } from "@/lib/types"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { formatTimeAgo } from "@/lib/format"
+import { cn } from "@/lib/utils"
 
 const TYPE_LABEL: Record<string, string> = {
   RegistrationConfirmed: "Registration confirmed",
@@ -35,14 +36,18 @@ export function ActivityCenter() {
     notificationLatencyMs,
     notificationPreferences,
     updateNotificationPreferences,
+    markAllNotificationsRead,
+    navigate,
   } = useStore()
   const [draft, setDraft] = useState<NotificationPreferences | null>(notificationPreferences)
   const [saving, setSaving] = useState(false)
+  const [markingAll, setMarkingAll] = useState(false)
   const isOrganizer = currentUser?.role === "organizer" || currentUser?.role === "superadmin"
 
   useEffect(() => setDraft(notificationPreferences), [notificationPreferences])
 
   const notifications = useMemo(() => state.notifications.slice(0, 50), [state.notifications])
+  const unreadCount = useMemo(() => state.notifications.filter((n) => !n.readAt).length, [state.notifications])
 
   const savePreferences = async () => {
     if (!draft) return
@@ -54,16 +59,32 @@ export function ActivityCenter() {
     }
   }
 
+  const handleMarkAllRead = async () => {
+    if (unreadCount === 0) return
+    setMarkingAll(true)
+    try {
+      await markAllNotificationsRead()
+    } finally {
+      setMarkingAll(false)
+    }
+  }
+
   if (!currentUser) return null
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-xl font-semibold tracking-tight">Notifications</h2>
+        {unreadCount > 0 && (
+          <Button variant="outline" size="sm" onClick={() => void handleMarkAllRead()} disabled={markingAll}>
+            <CheckCheck data-icon="inline-start" />
+            {markingAll ? "Marking..." : "Mark all as read"}
+          </Button>
+        )}
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[1fr_1.4fr]">
-        <ConnectionPanel status={notificationStatus} latencyMs={notificationLatencyMs} count={notifications.length} />
+        <ConnectionPanel status={notificationStatus} latencyMs={notificationLatencyMs} count={unreadCount} />
         {draft && (
           <PreferencesPanel
             draft={draft}
@@ -88,26 +109,45 @@ export function ActivityCenter() {
       ) : (
         <div className="flex flex-col gap-2">
           {notifications.map((notification) => (
-            <Card key={notification.id}>
-              <CardContent className="flex flex-col gap-2 py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-pretty">{notification.subject}</span>
-                      <Badge variant="outline">{TYPE_LABEL[notification.type] ?? notification.type}</Badge>
-                    </div>
-                    <p className="text-sm text-muted-foreground text-pretty">{notification.body}</p>
-                  </div>
-                  <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                    {formatTimeAgo(notification.createdAt)}
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
+            <NotificationItem
+              key={notification.id}
+              notification={notification}
+              onOpen={() => navigate(`/dashboard/activity/notification?id=${notification.id}`)}
+            />
           ))}
         </div>
       )}
     </div>
+  )
+}
+
+function NotificationItem({
+  notification,
+  onOpen,
+}: {
+  notification: NotificationMessage
+  onOpen: () => void
+}) {
+  const unread = !notification.readAt
+
+  return (
+    <button type="button" onClick={onOpen} className="w-full text-left">
+      <Card className={cn("transition-colors hover:bg-muted/40", unread && "border-info/40 bg-info/5")}>
+        <CardContent className="flex flex-col gap-2 py-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {unread && <span className="size-2 shrink-0 rounded-full bg-info" aria-hidden="true" />}
+                <span className={cn("font-medium text-pretty", unread && "text-foreground")}>{notification.subject}</span>
+                <Badge variant="outline">{TYPE_LABEL[notification.type] ?? notification.type}</Badge>
+              </div>
+              <p className="text-sm text-muted-foreground text-pretty">{notification.body}</p>
+            </div>
+            <span className="shrink-0 font-mono text-xs text-muted-foreground">{formatTimeAgo(notification.createdAt)}</span>
+          </div>
+        </CardContent>
+      </Card>
+    </button>
   )
 }
 
@@ -137,7 +177,7 @@ function ConnectionPanel({
           </div>
         </div>
         <Badge variant="secondary" className="font-mono">
-          {count}
+          {count} unread
         </Badge>
       </CardContent>
     </Card>

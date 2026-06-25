@@ -156,8 +156,9 @@ export async function fetchMyRegistrations(auth: AuthState) {
     throw await toApiError(response, "Unable to load your registrations.")
   }
 
+  const userId = auth.user?.id ?? ""
   return ((await response.json()) as Array<Record<string, unknown>>).map((entry) =>
-    normalizeRegistration(entry, "student"),
+    normalizeRegistration({ ...entry, userId }, "student"),
   )
 }
 
@@ -282,6 +283,29 @@ export async function fetchNotificationInbox(auth: AuthState, includeRead = true
   }
 
   return ((await response.json()) as Array<Record<string, unknown>>).map(normalizeNotificationMessage)
+}
+
+export async function fetchNotificationById(auth: AuthState, id: string) {
+  const response = await fetch(`${apiBaseUrl}/api/notifications/inbox/${id}`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load this notification.")
+  }
+
+  return normalizeNotificationMessage((await response.json()) as Record<string, unknown>)
+}
+
+export async function markAllNotificationsRead(auth: AuthState) {
+  const response = await fetch(`${apiBaseUrl}/api/notifications/inbox/read-all`, {
+    method: "POST",
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to mark notifications as read.")
+  }
 }
 
 export async function fetchNotificationPreferences(auth: AuthState) {

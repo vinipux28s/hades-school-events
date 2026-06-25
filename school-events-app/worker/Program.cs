@@ -16,6 +16,9 @@ builder.Services.AddDbContext<SchoolEventsDbContext>(options =>
 builder.Services
     .AddOptions<SmtpOptions>()
     .Bind(builder.Configuration.GetSection(SmtpOptions.SectionName));
+builder.Services
+    .AddOptions<AppOptions>()
+    .Bind(builder.Configuration.GetSection(AppOptions.SectionName));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddHostedService<Worker>();

@@ -106,6 +106,48 @@ public sealed class NotificationsController(
         return Ok(messages.Select(NotificationMessageResponse.FromEntity).ToList());
     }
 
+    [HttpGet("inbox/{id:guid}")]
+    [ProducesResponseType<NotificationMessageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<NotificationMessageResponse>> GetInboxMessage(Guid id, CancellationToken cancellationToken)
+    {
+        var userId = GetAuthenticatedUserId();
+        var message = await _dbContext.NotificationInboxMessages
+            .AsNoTracking()
+            .FirstOrDefaultAsync(entry => entry.Id == id && entry.UserId == userId, cancellationToken);
+
+        if (message is null)
+        {
+            return NotFound();
+        }
+
+        return Ok(NotificationMessageResponse.FromEntity(message));
+    }
+
+    [HttpPost("inbox/read-all")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> MarkAllRead(CancellationToken cancellationToken)
+    {
+        var userId = GetAuthenticatedUserId();
+        var now = _timeProvider.GetUtcNow();
+        var unreadMessages = await _dbContext.NotificationInboxMessages
+            .Where(message => message.UserId == userId && message.ReadAtUtc == null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var message in unreadMessages)
+        {
+            message.ReadAtUtc = now;
+        }
+
+        if (unreadMessages.Count > 0)
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            _logger.LogInformation("Marked {Count} messages read for user {UserId}", unreadMessages.Count, userId);
+        }
+
+        return NoContent();
+    }
+
     [HttpPost("inbox/{id:guid}/read")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
