@@ -222,10 +222,10 @@ export function StudentCatalog() {
                           size="sm"
                           onClick={(clickEvent) => {
                             clickEvent.stopPropagation()
-                          setCancellingRegistration({ id: myReg.id, title: event.title })
-                        }}
-                        disabled={actionId === myReg.id}
-                      >
+                            setCancellingRegistration({ id: myReg.id, title: event.title })
+                          }}
+                          disabled={actionId === myReg.id}
+                        >
                           {actionId === myReg.id ? "Cancelling..." : "Cancel"}
                         </Button>
                       </>

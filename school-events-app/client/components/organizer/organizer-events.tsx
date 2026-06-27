@@ -15,6 +15,7 @@ import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { EventImage } from "@/components/events/event-image"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { EventStatusBadge } from "@/components/status-badge"
+import { ExpandingActionButton } from "@/components/ui/expanding-action-button"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
 import { EventFormDialog } from "@/components/organizer/event-form-dialog"
@@ -225,17 +226,16 @@ export function OrganizerEvents() {
                       <Users data-icon="inline-start" />
                       {actionId === event.id ? "Loading..." : "Registrations"}
                     </Button>
-                    <Button
+                    <ExpandingActionButton
                       variant="outline"
                       size="sm"
+                      icon={<Eye className="size-4" />}
+                      label="Student preview"
                       onClick={(e) => {
                         e.stopPropagation()
                         setPreviewing(event)
                       }}
-                    >
-                      <Eye data-icon="inline-start" />
-                      Preview
-                    </Button>
+                    />
                     {isDraft && (
                       <>
                         <Button
@@ -290,6 +290,7 @@ export function OrganizerEvents() {
                 )}
                 waitlist={waitlistFor(state, selectedEvent.id)}
                 onOpenDedicatedPage={() => navigate(`/dashboard/manage/event?id=${selectedEvent.id}`)}
+                onOpenStudentPreview={() => setPreviewing(selectedEvent)}
                 onClose={() => setIsPreviewOpen(false)}
               />
             </div>

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { EventImageGallery } from "@/components/events/event-image-gallery"
 import { RegistrationStatusBadge } from "@/components/status-badge"
+import { ExpandingActionButton } from "@/components/ui/expanding-action-button"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
 import { CapacityMeter } from "@/components/student/student-catalog"
@@ -50,18 +51,12 @@ export function StudentEventDetail({
             </p>
           </div>
           {(onOpenDedicatedPage || onClose) && (
-            <div className="flex shrink-0 flex-col items-end gap-2">
+            <div className="flex shrink-0 items-start gap-2">
               {onOpenDedicatedPage && (
-                <Button variant="outline" size="sm" onClick={onOpenDedicatedPage}>
-                  <ArrowUpRight data-icon="inline-start" />
-                  Open page
-                </Button>
+                <ExpandingActionButton icon={<ArrowUpRight className="size-4" />} label="Open page" onClick={onOpenDedicatedPage} />
               )}
               {onClose && (
-                <Button variant="outline" size="sm" onClick={onClose} aria-label="Close event preview">
-                  <X data-icon="inline-start" className="size-4" />
-                  Close preview
-                </Button>
+                <ExpandingActionButton icon={<X className="size-4" />} label="Close preview" onClick={onClose} />
               )}
             </div>
           )}

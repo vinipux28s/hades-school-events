@@ -1,14 +1,16 @@
 "use client"
 
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ArrowLeft } from "lucide-react"
 import { confirmedCount, useStore, waitlistFor } from "@/lib/store"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { OrganizerEventDetail } from "@/components/organizer/organizer-event-detail"
+import { StudentPreviewDialog } from "@/components/organizer/student-preview-dialog"
 
 export function OrganizerEventPage() {
   const { currentUser, loadOrganizerCollections, navigate, route, state } = useStore()
+  const [previewing, setPreviewing] = useState(false)
   const eventId = useMemo(() => {
     const [, search = ""] = route.split("?")
     return new URLSearchParams(search).get("id") ?? ""
@@ -53,10 +55,12 @@ export function OrganizerEventPage() {
           (registration) => registration.eventId === event.id && registration.status === "CONFIRMED",
         )}
         waitlist={waitlistFor(state, event.id)}
+        onOpenStudentPreview={() => setPreviewing(true)}
       />
       <div className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
         Snapshot: {confirmedCount(state, event.id)}/{event.capacity} confirmed, {waitlistFor(state, event.id).length || event.waitlistCount} waitlisted.
       </div>
+      <StudentPreviewDialog open={previewing} onOpenChange={setPreviewing} event={event} />
     </div>
   )
 }
