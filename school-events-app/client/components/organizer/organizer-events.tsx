@@ -146,8 +146,8 @@ export function OrganizerEvents() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,0.85fr)]">
-          <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(25rem,30rem)] xl:items-start">
+          <div className="grid gap-4 lg:grid-cols-2 xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto xl:pr-3">
             {myEvents.map((event) => {
               const confirmed = confirmedCount(state, event.id)
               const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
