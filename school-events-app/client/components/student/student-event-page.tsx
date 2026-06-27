@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { ArrowLeft } from "lucide-react"
 import {
@@ -21,19 +21,63 @@ export function StudentEventPage() {
   const [actionId, setActionId] = useState("")
   const [confirmingRegister, setConfirmingRegister] = useState(false)
   const [confirmingCancel, setConfirmingCancel] = useState(false)
+  const [retainedCancelledEventId, setRetainedCancelledEventId] = useState("")
+  const wasPublishedRef = useRef(false)
   const eventId = useMemo(() => {
     const [, search = ""] = route.split("?")
     return new URLSearchParams(search).get("id") ?? ""
   }, [route])
-  const event = useMemo(
-    () => state.events.find((entry) => entry.id === eventId && entry.status === "PUBLISHED") ?? null,
-    [eventId, state.events],
-  )
+  const liveEvent = useMemo(() => state.events.find((entry) => entry.id === eventId) ?? null, [eventId, state.events])
+
+  useEffect(() => {
+    setRetainedCancelledEventId("")
+    wasPublishedRef.current = false
+  }, [eventId])
+
+  useEffect(() => {
+    if (!liveEvent) {
+      wasPublishedRef.current = false
+      return
+    }
+
+    if (liveEvent.status === "PUBLISHED") {
+      wasPublishedRef.current = true
+      return
+    }
+
+    if (liveEvent.status === "CANCELLED" && wasPublishedRef.current) {
+      setRetainedCancelledEventId(liveEvent.id)
+    }
+  }, [liveEvent])
+
+  const event = useMemo(() => {
+    if (liveEvent?.status === "PUBLISHED") {
+      return liveEvent
+    }
+
+    if (liveEvent?.status === "CANCELLED" && retainedCancelledEventId === liveEvent.id) {
+      return liveEvent
+    }
+
+    return null
+  }, [liveEvent, retainedCancelledEventId])
   const registration = event && currentUser ? activeRegistration(state, event.id, currentUser.id) : undefined
   const position = registration ? waitlistPosition(state, registration) : null
 
+  useEffect(() => {
+    if (event?.status === "CANCELLED") {
+      setConfirmingRegister(false)
+      setConfirmingCancel(false)
+    }
+  }, [event?.status])
+
   const onRegister = async () => {
     if (!event) return
+    if (event.status === "CANCELLED") {
+      toast.error(`"${event.title}" was cancelled.`)
+      setConfirmingRegister(false)
+      return
+    }
     if (!currentUser) {
       toast.info("Sign in to reserve a seat.")
       navigate("/login")

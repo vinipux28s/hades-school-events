@@ -1,5 +1,6 @@
 "use client"
 
+import type { ReactNode } from "react"
 import { ArrowUpRight, CalendarClock, Eye, MapPin, Users, X } from "lucide-react"
 import type { Registration, SchoolEvent } from "@/lib/types"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
@@ -19,6 +20,7 @@ interface OrganizerEventDetailProps {
   onOpenDedicatedPage?: () => void
   onClose?: () => void
   onOpenStudentPreview?: () => void
+  actionSlot?: ReactNode
 }
 
 export function OrganizerEventDetail({
@@ -28,6 +30,7 @@ export function OrganizerEventDetail({
   onOpenDedicatedPage,
   onClose,
   onOpenStudentPreview,
+  actionSlot,
 }: OrganizerEventDetailProps) {
   const confirmedCountValue = Math.max(confirmed.length, event.confirmedCount)
   const waitCount = waitlist.length || event.waitlistCount
@@ -59,6 +62,7 @@ export function OrganizerEventDetail({
             </div>
           )}
         </div>
+        {actionSlot && <div className="flex flex-wrap gap-2 pt-4">{actionSlot}</div>}
       </CardHeader>
       <CardContent className="pt-0">
         <div className="max-h-[34rem] space-y-4 overflow-y-auto pr-2 app-scrollbar">

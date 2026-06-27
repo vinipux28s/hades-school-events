@@ -3,6 +3,9 @@
 import {
   createContext,
   startTransition,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
   useCallback,
   useContext,
   useEffect,
@@ -354,118 +357,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       })
   }, [auth, expireSession, ready])
 
-  useEffect(() => {
-    if (!ready || !auth.token) return
-
-    const connectedAt = Date.now()
-    const stream = new EventSource(buildNotificationStreamUrl(auth.token))
-    setNotificationStatus("reconnecting")
-
-    const markConnected = () => {
-      console.debug("SSE connected", { user: auth.user?.id })
-      setNotificationStatus("connected")
-      setNotificationLatencyMs(Date.now() - connectedAt)
-    }
-
-    stream.addEventListener("connected", markConnected)
-    stream.addEventListener("ping", (event) => {
-      markConnected()
-      const sentAt = Date.parse((JSON.parse(event.data) as { sentAtUtc?: string }).sentAtUtc || "")
-      if (Number.isFinite(sentAt)) {
-        setNotificationLatencyMs(Math.max(Date.now() - sentAt, 0))
-      }
-    })
-    stream.addEventListener("notification", (event) => {
-      const notification = normalizeStreamNotification(JSON.parse(event.data) as Record<string, unknown>)
-      setState((current) => ({
-        ...current,
-        notifications: mergeNotifications(current.notifications, [notification]),
-      }))
-
-      // If the notification carries a booking/registration payload for the current user,
-      // merge it into local registrations so the UI updates (promotion -> confirmed etc.).
-      try {
-        const payload = notification.payload as any
-        const incomingBookingId = (payload && (payload.bookingId || (payload.data && payload.data.bookingId))) as string | undefined
-        const incomingEventId = payload && (payload.eventId || (payload.data && payload.data.eventId))
-        if (incomingBookingId && incomingEventId && auth.user) {
-          const statusRaw = payload.status ?? (payload.data && payload.data.status)
-          const mappedStatus =
-            statusRaw === 1 || statusRaw === "1" || statusRaw === "CONFIRMED" || statusRaw === "Confirmed"
-              ? "CONFIRMED"
-              : statusRaw === 2 || statusRaw === "2" || statusRaw === "WAITLISTED" || statusRaw === "Waitlisted"
-              ? "WAITLISTED"
-              : "CONFIRMED"
-
-          const registration: Registration = {
-            id: incomingBookingId,
-            eventId: incomingEventId,
-            userId: auth.user.id,
-            eventTitle: payload.eventTitle || payload.title || "",
-            userName: auth.user.displayName || auth.user.email,
-            userEmail: auth.user.email || "",
-            status: mappedStatus as Registration["status"],
-            registeredAt: payload.registeredAtUtc || payload.confirmedAtUtc || new Date().toISOString(),
-            waitlistPosition: payload.waitlistPosition ?? payload.position ?? null,
-            startsAt: payload.startsAtUtc || "",
-            endsAt: payload.endsAtUtc || "",
-            location: payload.location || "",
-          }
-
-          mergeRegistrations([registration])
-        }
-      } catch (err) {
-        console.debug("Failed to merge registration from notification", err)
-      }
-
-      const bookingId = (notification.payload && ((notification.payload as any).bookingId || ((notification.payload as any).data && (notification.payload as any).data.bookingId))) as string | undefined
-
-      if (notification.type === "UserRoleDemoted") {
-        toast.info(notification.subject)
-        expireSession()
-        return
-      }
-
-      // suppress toast if we just created this booking locally
-      if (bookingId && recentLocalBookingIdsRef.current.has(bookingId)) {
-        // remove after a short window to avoid future suppression
-        setTimeout(() => recentLocalBookingIdsRef.current.delete(bookingId), 10000)
-        return
-      }
-
-      toast(notification.subject, { description: notification.body })
-    })
-    stream.addEventListener("event_counters_updated", (event) => {
-      try {
-        const payload = JSON.parse(event.data) as { eventId: string; confirmedCount?: number; waitlistCount?: number }
-        if (!payload || !payload.eventId) return
-        setState((current) => ({
-          ...current,
-          events: current.events.map((e) =>
-            e.id === payload.eventId
-              ? {
-                  ...e,
-                  confirmedCount: typeof payload.confirmedCount === "number" ? payload.confirmedCount : e.confirmedCount,
-                  waitlistCount: typeof payload.waitlistCount === "number" ? payload.waitlistCount : e.waitlistCount,
-                }
-              : e,
-          ),
-        }))
-      } catch (err) {
-        console.debug("Failed to apply event_counters_updated", err)
-      }
-    })
-    stream.onerror = (err) => {
-      console.debug("SSE error", err)
-      setNotificationStatus("reconnecting")
-    }
-
-    return () => {
-      console.debug("SSE closing", { user: auth.user?.id })
-      stream.close()
-      setNotificationStatus("offline")
-    }
-  }, [auth.token, expireSession, ready])
+  useNotificationStream({
+    auth,
+    ready,
+    expireSession,
+    mergeRegistrations,
+    recentLocalBookingIdsRef,
+    setNotificationLatencyMs,
+    setNotificationStatus,
+    setState,
+  })
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -780,6 +681,207 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
 }
 
+function useNotificationStream({
+  auth,
+  ready,
+  expireSession,
+  mergeRegistrations,
+  recentLocalBookingIdsRef,
+  setNotificationLatencyMs,
+  setNotificationStatus,
+  setState,
+}: {
+  auth: AuthState
+  ready: boolean
+  expireSession: () => void
+  mergeRegistrations: (incoming: Registration[]) => void
+  recentLocalBookingIdsRef: MutableRefObject<Set<string>>
+  setNotificationLatencyMs: Dispatch<SetStateAction<number | null>>
+  setNotificationStatus: Dispatch<SetStateAction<NotificationConnectionState>>
+  setState: Dispatch<SetStateAction<DBState>>
+}) {
+  const streamRef = useRef<EventSource | null>(null)
+  const recentNotificationKeysRef = useRef<Map<string, number>>(new Map())
+
+  useEffect(() => {
+    if (streamRef.current) {
+      console.debug("SSE replacing existing stream", { user: auth.user?.id })
+      streamRef.current.close()
+      streamRef.current = null
+    }
+
+    if (!ready || !auth.token) {
+      setNotificationStatus("idle")
+      return
+    }
+
+    const connectedAt = Date.now()
+    const stream = new EventSource(buildNotificationStreamUrl(auth.token))
+    streamRef.current = stream
+    setNotificationStatus("reconnecting")
+
+    const markConnected = () => {
+      if (streamRef.current !== stream) return
+      console.debug("SSE connected", { user: auth.user?.id })
+      setNotificationStatus("connected")
+      setNotificationLatencyMs(Date.now() - connectedAt)
+    }
+
+    const handlePing = (event: Event) => {
+      if (streamRef.current !== stream) return
+      markConnected()
+      const sentAt = Date.parse((JSON.parse((event as MessageEvent<string>).data) as { sentAtUtc?: string }).sentAtUtc || "")
+      if (Number.isFinite(sentAt)) {
+        setNotificationLatencyMs(Math.max(Date.now() - sentAt, 0))
+      }
+    }
+
+    const handleNotification = (event: Event) => {
+      if (streamRef.current !== stream) return
+
+      const notification = normalizeStreamNotification(
+        JSON.parse((event as MessageEvent<string>).data) as Record<string, unknown>,
+      )
+
+      if (!shouldProcessNotification(recentNotificationKeysRef.current, notification)) {
+        console.debug("SSE duplicate suppressed", {
+          id: notification.id,
+          jobId: notification.jobId,
+          type: notification.type,
+        })
+        return
+      }
+
+      setState((current) => ({
+        ...current,
+        events: applyEventUpdateFromNotification(current.events, notification),
+        notifications: mergeNotifications(current.notifications, [notification]),
+      }))
+
+      try {
+        const payload = notification.payload as any
+        const incomingBookingId = (payload && (payload.bookingId || (payload.data && payload.data.bookingId))) as string | undefined
+        const incomingEventId = payload && (payload.eventId || (payload.data && payload.data.eventId))
+        if (incomingBookingId && incomingEventId && auth.user) {
+          const statusRaw = payload.status ?? (payload.data && payload.data.status)
+          const mappedStatus =
+            statusRaw === 1 || statusRaw === "1" || statusRaw === "CONFIRMED" || statusRaw === "Confirmed"
+              ? "CONFIRMED"
+              : statusRaw === 2 || statusRaw === "2" || statusRaw === "WAITLISTED" || statusRaw === "Waitlisted"
+                ? "WAITLISTED"
+                : "CONFIRMED"
+
+          const registration: Registration = {
+            id: incomingBookingId,
+            eventId: incomingEventId,
+            userId: auth.user.id,
+            eventTitle: payload.eventTitle || payload.title || "",
+            userName: auth.user.displayName || auth.user.email,
+            userEmail: auth.user.email || "",
+            status: mappedStatus as Registration["status"],
+            registeredAt: payload.registeredAtUtc || payload.confirmedAtUtc || new Date().toISOString(),
+            waitlistPosition: payload.waitlistPosition ?? payload.position ?? null,
+            startsAt: payload.startsAtUtc || "",
+            endsAt: payload.endsAtUtc || "",
+            location: payload.location || "",
+          }
+
+          mergeRegistrations([registration])
+        }
+      } catch (err) {
+        console.debug("Failed to merge registration from notification", err)
+      }
+
+      const bookingId = extractNotificationBookingId(notification)
+
+      if (notification.type === "UserRoleDemoted") {
+        toast.info(notification.subject)
+        expireSession()
+        return
+      }
+
+      if (bookingId && recentLocalBookingIdsRef.current.has(bookingId)) {
+        setTimeout(() => recentLocalBookingIdsRef.current.delete(bookingId), 10000)
+        return
+      }
+
+      toast(notification.subject, { description: notification.body })
+    }
+
+    const handleEventCountersUpdated = (event: Event) => {
+      if (streamRef.current !== stream) return
+
+      try {
+        const payload = JSON.parse((event as MessageEvent<string>).data) as {
+          eventId: string
+          confirmedCount?: number
+          waitlistCount?: number
+        }
+        if (!payload || !payload.eventId) return
+
+        setState((current) => ({
+          ...current,
+          events: current.events.map((existingEvent) =>
+            existingEvent.id === payload.eventId
+              ? {
+                  ...existingEvent,
+                  confirmedCount:
+                    typeof payload.confirmedCount === "number"
+                      ? payload.confirmedCount
+                      : existingEvent.confirmedCount,
+                  waitlistCount:
+                    typeof payload.waitlistCount === "number"
+                      ? payload.waitlistCount
+                      : existingEvent.waitlistCount,
+                }
+              : existingEvent,
+          ),
+        }))
+      } catch (err) {
+        console.debug("Failed to apply event_counters_updated", err)
+      }
+    }
+
+    const handleError = (err: Event) => {
+      if (streamRef.current !== stream) return
+      console.debug("SSE error", err)
+      setNotificationStatus("reconnecting")
+    }
+
+    stream.addEventListener("connected", markConnected)
+    stream.addEventListener("ping", handlePing)
+    stream.addEventListener("notification", handleNotification)
+    stream.addEventListener("event_counters_updated", handleEventCountersUpdated)
+    stream.onerror = handleError
+
+    return () => {
+      stream.removeEventListener("connected", markConnected)
+      stream.removeEventListener("ping", handlePing)
+      stream.removeEventListener("notification", handleNotification)
+      stream.removeEventListener("event_counters_updated", handleEventCountersUpdated)
+      stream.onerror = null
+
+      if (streamRef.current === stream) {
+        console.debug("SSE closing", { user: auth.user?.id })
+        streamRef.current = null
+        stream.close()
+        setNotificationStatus("offline")
+      } else {
+        stream.close()
+      }
+    }
+  }, [
+    auth,
+    expireSession,
+    mergeRegistrations,
+    ready,
+    recentLocalBookingIdsRef,
+    setNotificationLatencyMs,
+    setNotificationStatus,
+    setState,
+  ])
+}
+
 export function useStore() {
   const context = useContext(StoreContext)
   if (!context) {
@@ -920,6 +1022,114 @@ function mergeNotifications(existing: NotificationMessage[], incoming: Notificat
   }
 
   return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+}
+
+function shouldProcessNotification(cache: Map<string, number>, notification: NotificationMessage) {
+  const now = Date.now()
+  for (const [key, timestamp] of cache.entries()) {
+    if (now - timestamp > 3000) {
+      cache.delete(key)
+    }
+  }
+
+  const key = createNotificationDedupKey(notification)
+  const lastSeenAt = cache.get(key)
+  if (typeof lastSeenAt === "number" && now - lastSeenAt < 3000) {
+    return false
+  }
+
+  cache.set(key, now)
+  return true
+}
+
+function createNotificationDedupKey(notification: NotificationMessage) {
+  if (notification.jobId) {
+    return `job:${notification.jobId}`
+  }
+
+  if (notification.id) {
+    return `id:${notification.id}`
+  }
+
+  return [
+    notification.type,
+    notification.subject,
+    notification.body,
+    extractNotificationEventId(notification) || "",
+    extractNotificationBookingId(notification) || "",
+    notification.createdAt,
+  ].join("|")
+}
+
+function applyEventUpdateFromNotification(events: SchoolEvent[], notification: NotificationMessage) {
+  const eventId = extractNotificationEventId(notification)
+  if (!eventId) {
+    return events
+  }
+
+  let changed = false
+  const nextEvents = events.map((event) => {
+    if (event.id !== eventId) {
+      return event
+    }
+
+    const nextStatus =
+      notification.type === "EventCancelled"
+        ? "CANCELLED"
+        : notification.type === "EventPublished"
+          ? "PUBLISHED"
+          : event.status
+    const nextTitle = extractPayloadString(notification.payload, "eventTitle") || event.title
+    const nextStartsAt = extractPayloadString(notification.payload, "startsAtUtc") || event.startsAt
+    const nextLocation = extractPayloadString(notification.payload, "location") || event.location
+
+    if (
+      nextStatus === event.status &&
+      nextTitle === event.title &&
+      nextStartsAt === event.startsAt &&
+      nextLocation === event.location
+    ) {
+      return event
+    }
+
+    changed = true
+    const nextEvent = {
+      ...event,
+      title: nextTitle,
+      startsAt: nextStartsAt,
+      location: nextLocation,
+      status: nextStatus,
+    } satisfies SchoolEvent
+
+    return nextEvent
+  })
+
+  return changed ? nextEvents : events
+}
+
+function extractNotificationEventId(notification: NotificationMessage) {
+  return extractPayloadString(notification.payload, "eventId")
+}
+
+function extractNotificationBookingId(notification: NotificationMessage) {
+  return extractPayloadString(notification.payload, "bookingId")
+}
+
+function extractPayloadString(payload: Record<string, unknown>, key: string) {
+  const direct = payload[key]
+  if (typeof direct === "string" && direct.length > 0) {
+    return direct
+  }
+
+  const nested = payload.data
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    const nestedValue = (nested as Record<string, unknown>)[key]
+    if (typeof nestedValue === "string" && nestedValue.length > 0) {
+      return nestedValue
+    }
+  }
+
+  return null
 }
 
 function normalizeStreamNotification(entry: Record<string, unknown>): NotificationMessage {

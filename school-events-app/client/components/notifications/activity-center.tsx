@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import type React from "react"
-import { Bell, Check, CheckCheck, Mail, Radio, Save, ShieldAlert } from "lucide-react"
+import { ArrowUpRight, Bell, Check, CheckCheck, Mail, Radio, Save, ShieldAlert } from "lucide-react"
 import { useStore } from "@/lib/store"
 import type { NotificationMessage, NotificationPreferences } from "@/lib/types"
 import { Badge } from "@/components/ui/badge"
@@ -11,20 +11,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { formatTimeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
-
-const TYPE_LABEL: Record<string, string> = {
-  RegistrationConfirmed: "Registration confirmed",
-  RegistrationWaitlisted: "Waitlisted",
-  RegistrationCancelled: "Registration cancelled",
-  WaitlistPromoted: "Waitlist promoted",
-  EventPublished: "Event published",
-  EventCancelled: "Event cancelled",
-  EventReminder: "Event reminder",
-  OrganizerMilestone: "Milestone",
-  OrganizerStatsDigest: "Stats digest",
-  UserRoleDemoted: "Security update",
-  WaitlistPositionChanged: "Waitlist position",
-}
+import { getNotificationPresentation } from "@/components/notifications/notification-presentation"
 
 const REMINDER_CHOICES = [24, 2, 1]
 
@@ -129,21 +116,44 @@ function NotificationItem({
   onOpen: () => void
 }) {
   const unread = !notification.readAt
+  const presentation = getNotificationPresentation(notification.type)
+  const Icon = presentation.icon
 
   return (
-    <button type="button" onClick={onOpen} className="w-full text-left">
-      <Card className={cn("transition-colors hover:bg-muted/40", unread && "border-info/40 bg-info/5")}>
-        <CardContent className="flex flex-col gap-2 py-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-2">
-                {unread && <span className="size-2 shrink-0 rounded-full bg-info" aria-hidden="true" />}
-                <span className={cn("font-medium text-pretty", unread && "text-foreground")}>{notification.subject}</span>
-                <Badge variant="outline">{TYPE_LABEL[notification.type] ?? notification.type}</Badge>
-              </div>
-              <p className="text-sm text-muted-foreground text-pretty">{notification.body}</p>
+    <button type="button" onClick={onOpen} className="group w-full text-left">
+      <Card
+        className={cn(
+          "relative overflow-hidden border-border/70 transition duration-200 hover:-translate-y-0.5 hover:border-foreground/20 hover:bg-muted/30",
+          unread && "border-info/30 bg-info/5",
+        )}
+      >
+        <span className={cn("absolute inset-y-0 left-0 w-1.5", presentation.accentClassName)} aria-hidden="true" />
+        <CardContent className="flex items-start justify-between gap-4 px-5 py-4 pl-6">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-background/70 shadow-sm">
+              <Icon className={cn("size-4", presentation.iconClassName)} />
             </div>
-            <span className="shrink-0 font-mono text-xs text-muted-foreground">{formatTimeAgo(notification.createdAt)}</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={cn("text-base font-semibold tracking-tight text-pretty", unread && "text-foreground")}>
+                  {notification.subject}
+                </span>
+                {unread && <span className="size-2 rounded-full bg-info" aria-hidden="true" />}
+                <Badge variant="outline" className={cn("font-mono text-[0.68rem] uppercase tracking-[0.18em]", presentation.badgeClassName)}>
+                  {presentation.label}
+                </Badge>
+              </div>
+              <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground text-pretty">{notification.body}</p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-3">
+            <span className="font-mono text-[0.7rem] uppercase tracking-[0.18em] text-muted-foreground">
+              {formatTimeAgo(notification.createdAt)}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-border/70 px-2.5 py-1 text-xs font-medium text-foreground transition group-hover:border-foreground/20 group-hover:bg-background/70">
+              Open
+              <ArrowUpRight className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+            </span>
           </div>
         </CardContent>
       </Card>

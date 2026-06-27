@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { CalendarClock, CalendarOff, MapPin, Search, Users } from "lucide-react"
 import {
@@ -14,10 +14,10 @@ import {
 import type { SchoolEvent } from "@/lib/types"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { EventImage } from "@/components/events/event-image"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { RegistrationStatusBadge } from "@/components/status-badge"
+import { EventStatusBadge, RegistrationStatusBadge } from "@/components/status-badge"
 import { formatDateRange } from "@/lib/format"
 import { StudentEventDetail } from "@/components/student/student-event-detail"
 import { isUrl } from "@/lib/url"
@@ -31,10 +31,13 @@ export function StudentCatalog() {
   const [isPreviewOpen, setIsPreviewOpen] = useState(true)
   const [registeringEvent, setRegisteringEvent] = useState<SchoolEvent | null>(null)
   const [cancellingRegistration, setCancellingRegistration] = useState<{ id: string; title: string } | null>(null)
+  const [retainedCancelledEventIds, setRetainedCancelledEventIds] = useState<string[]>([])
+  const visibleEventIdsRef = useRef<Set<string>>(new Set())
   const routeEventId = useMemo(() => getRouteEventId(route), [route])
 
   const events = useMemo(() => {
-    const published = state.events.filter((e) => e.status === "PUBLISHED")
+    const retainedCancelledIds = new Set(retainedCancelledEventIds)
+    const published = state.events.filter((e) => e.status === "PUBLISHED" || retainedCancelledIds.has(e.id))
     const q = filters.name.trim().toLowerCase()
     const filtered = q
       ? published.filter(
@@ -45,7 +48,7 @@ export function StudentCatalog() {
         )
       : published
     return filtered.sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-  }, [state.events, filters.name])
+  }, [filters.name, retainedCancelledEventIds, state.events])
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? events[0] ?? null
   const showPreviewPane = Boolean(selectedEvent) && isPreviewOpen
   const selectedRegistration =
@@ -64,7 +67,41 @@ export function StudentCatalog() {
     setSelectedEventId(selectedEvent.id)
   }, [selectedEvent])
 
+  useEffect(() => {
+    const newlyCancelledIds = Array.from(visibleEventIdsRef.current).filter((eventId) => {
+      const liveEvent = state.events.find((entry) => entry.id === eventId)
+      return liveEvent?.status === "CANCELLED"
+    })
+
+    if (newlyCancelledIds.length === 0) {
+      return
+    }
+
+    setRetainedCancelledEventIds((current) => Array.from(new Set([...current, ...newlyCancelledIds])))
+  }, [state.events])
+
+  useEffect(() => {
+    visibleEventIdsRef.current = new Set(events.map((event) => event.id))
+  }, [events])
+
+  useEffect(() => {
+    if (!registeringEvent) {
+      return
+    }
+
+    const liveEvent = state.events.find((entry) => entry.id === registeringEvent.id)
+    if (liveEvent?.status === "CANCELLED") {
+      setRegisteringEvent(null)
+    }
+  }, [registeringEvent, state.events])
+
   const onRegister = async (event: SchoolEvent) => {
+    if (event.status === "CANCELLED") {
+      toast.error(`"${event.title}" was cancelled.`)
+      setRegisteringEvent(null)
+      return
+    }
+
     if (!currentUser) {
       toast.info("Sign in to reserve a seat.")
       navigate("/login")
@@ -101,9 +138,9 @@ export function StudentCatalog() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
-        <h2 className="text-xl font-semibold tracking-tight">Published events</h2>
+        <h2 className="text-xl font-semibold tracking-tight">Browse events</h2>
         <p className="text-sm text-muted-foreground">
-          Browse upcoming events and reserve your seat. Full events place you on a FIFO waitlist.
+          Browse upcoming events and reserve your seat. Full events place you on a FIFO waitlist, and live cancellations remain visible until you leave this view.
         </p>
       </div>
 
@@ -165,14 +202,18 @@ export function StudentCatalog() {
             {events.map((event) => {
               const confirmed = confirmedCount(state, event.id)
               const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
-              const isFull = confirmed >= event.capacity
               const myReg = currentUser ? activeRegistration(state, event.id, currentUser.id) : undefined
               const pos = myReg ? waitlistPosition(state, myReg) : null
+              const isCancelled = event.status === "CANCELLED"
 
               return (
                 <Card
                   key={event.id}
-                  className={`flex h-auto cursor-pointer self-start overflow-hidden transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
+                  className={cn(
+                    "flex h-auto cursor-pointer self-start overflow-hidden transition-colors hover:border-primary/40",
+                    selectedEvent?.id === event.id && "ring-2 ring-primary/30",
+                    isCancelled && "border-destructive/50 bg-destructive/5",
+                  )}
                   onClick={() => {
                     setSelectedEventId(event.id)
                     setIsPreviewOpen(true)
@@ -183,13 +224,27 @@ export function StudentCatalog() {
                   <CardHeader>
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>
+                      {isCancelled && <EventStatusBadge status={event.status} />}
                     </div>
-                    <p className="line-clamp-2 text-sm text-muted-foreground text-pretty">
-                      {event.description || "No description provided."}
-                    </p>
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="line-clamp-2 flex-1 text-sm text-muted-foreground text-pretty">
+                        {event.description || "No description provided."}
+                      </p>
+                      {myReg && (
+                        <div className="flex shrink-0 items-center gap-2">
+                          <RegistrationStatusBadge status={myReg.status} />
+                          {pos && <span className="font-mono text-xs text-muted-foreground">#{pos}</span>}
+                        </div>
+                      )}
+                    </div>
                   </CardHeader>
 
-                  <CardContent className="flex flex-col gap-3 py-3">
+                  <CardContent className="flex flex-col gap-3 pb-5 pt-3">
+                    {isCancelled && (
+                      <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-destructive">
+                        Cancelled while viewing
+                      </div>
+                    )}
                     <div className="flex flex-col gap-2 text-sm">
                       <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
                         <CalendarClock className="size-3.5 shrink-0" />
@@ -207,42 +262,6 @@ export function StudentCatalog() {
 
                     <CapacityMeter confirmed={confirmed} capacity={event.capacity} waitlist={waitCount} />
                   </CardContent>
-
-                  <CardFooter className="flex items-center justify-between gap-2">
-                    {myReg ? (
-                      <>
-                        <span className="flex items-center gap-2 text-sm">
-                          <RegistrationStatusBadge status={myReg.status} />
-                          {pos && (
-                            <span className="font-mono text-xs text-muted-foreground">#{pos} in line</span>
-                          )}
-                        </span>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={(clickEvent) => {
-                            clickEvent.stopPropagation()
-                            setCancellingRegistration({ id: myReg.id, title: event.title })
-                          }}
-                          disabled={actionId === myReg.id}
-                        >
-                          {actionId === myReg.id ? "Cancelling..." : "Cancel"}
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        size="sm"
-                        className="w-full"
-                        onClick={(clickEvent) => {
-                          clickEvent.stopPropagation()
-                          setRegisteringEvent(event)
-                        }}
-                        disabled={actionId === event.id}
-                      >
-                        {actionId === event.id ? "Working..." : isFull ? "Join waitlist" : "Register"}
-                      </Button>
-                    )}
-                  </CardFooter>
                 </Card>
               )
             })}

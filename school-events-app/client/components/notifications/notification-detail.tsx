@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { ArrowLeft, Bell } from "lucide-react"
+import { ArrowLeft, ArrowUpRight, Bell } from "lucide-react"
 import { fetchNotificationById } from "@/lib/api"
 import { formatTimeAgo } from "@/lib/format"
 import { useStore } from "@/lib/store"
@@ -10,20 +10,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-
-const TYPE_LABEL: Record<string, string> = {
-  RegistrationConfirmed: "Registration confirmed",
-  RegistrationWaitlisted: "Waitlisted",
-  RegistrationCancelled: "Registration cancelled",
-  WaitlistPromoted: "Waitlist promoted",
-  EventPublished: "Event published",
-  EventCancelled: "Event cancelled",
-  EventReminder: "Event reminder",
-  OrganizerMilestone: "Milestone",
-  OrganizerStatsDigest: "Stats digest",
-  UserRoleDemoted: "Security update",
-  WaitlistPositionChanged: "Waitlist position",
-}
+import { getNotificationPresentation } from "@/components/notifications/notification-presentation"
+import { cn } from "@/lib/utils"
 
 export function NotificationDetailPage() {
   const { auth, route, navigate, state, markNotificationRead } = useStore()
@@ -35,6 +23,21 @@ export function NotificationDetailPage() {
     const [, search = ""] = route.split("?")
     return new URLSearchParams(search).get("id") ?? ""
   }, [route])
+
+  const eventId = useMemo(() => {
+    const payload = notification?.payload
+    if (!payload) {
+      return null
+    }
+
+    const direct = payload.eventId
+    const nested =
+      payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
+        ? (payload.data as Record<string, unknown>).eventId
+        : undefined
+
+    return typeof direct === "string" ? direct : typeof nested === "string" ? nested : null
+  }, [notification])
 
   useEffect(() => {
     if (!notificationId) {
@@ -100,14 +103,8 @@ export function NotificationDetailPage() {
     )
   }
 
-  const eventId = useMemo(() => {
-    const payload = notification.payload
-    const direct = payload.eventId
-    const nested = payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
-      ? (payload.data as Record<string, unknown>).eventId
-      : undefined
-    return typeof direct === "string" ? direct : typeof nested === "string" ? nested : null
-  }, [notification.payload])
+  const presentation = getNotificationPresentation(notification.type)
+  const Icon = presentation.icon
 
   return (
     <div className="flex flex-col gap-5">
@@ -118,23 +115,44 @@ export function NotificationDetailPage() {
         </Button>
       </div>
 
-      <Card>
-        <CardContent className="flex flex-col gap-4 py-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-semibold tracking-tight text-pretty">{notification.subject}</h2>
-                <Badge variant="outline">{TYPE_LABEL[notification.type] ?? notification.type}</Badge>
+      <Card className="relative overflow-hidden border-border/70 bg-card/95">
+        <span className={cn("absolute inset-y-0 left-0 w-1.5", presentation.accentClassName)} aria-hidden="true" />
+        <CardContent className="flex flex-col gap-6 px-6 py-6 pl-7">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex min-w-0 items-start gap-4">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-background/70 shadow-sm">
+                <Icon className={cn("size-5", presentation.iconClassName)} />
               </div>
-              <p className="font-mono text-xs text-muted-foreground">{formatTimeAgo(notification.createdAt)}</p>
+              <div className="flex min-w-0 flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-2xl font-semibold tracking-tight text-pretty">{notification.subject}</h2>
+                  <Badge
+                    variant="outline"
+                    className={cn("font-mono text-[0.68rem] uppercase tracking-[0.18em]", presentation.badgeClassName)}
+                  >
+                    {presentation.label}
+                  </Badge>
+                </div>
+                <p className="font-mono text-[0.72rem] uppercase tracking-[0.18em] text-muted-foreground">
+                  {formatTimeAgo(notification.createdAt)}
+                </p>
+              </div>
             </div>
           </div>
-          <p className="text-sm leading-relaxed text-pretty">{notification.body}</p>
-          {eventId && (
-            <Button variant="outline" size="sm" onClick={() => navigate(`/dashboard/browse/event?id=${eventId}`)}>
-              View event
-            </Button>
-          )}
+          <p className="max-w-4xl text-[0.98rem] leading-7 text-muted-foreground text-pretty">{notification.body}</p>
+          <div className="flex justify-end">
+            {eventId && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 rounded-full px-4 transition hover:-translate-y-0.5"
+                onClick={() => navigate(`/dashboard/browse/event?id=${eventId}`)}
+              >
+                View event
+                <ArrowUpRight className="size-3.5" />
+              </Button>
+            )}
+          </div>
         </CardContent>
       </Card>
     </div>

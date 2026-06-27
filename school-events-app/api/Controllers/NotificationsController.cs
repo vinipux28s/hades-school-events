@@ -20,6 +20,7 @@ public sealed class NotificationsController(
     SchoolEventsDbContext dbContext,
     IConfiguration configuration,
     TimeProvider timeProvider,
+    IHostApplicationLifetime applicationLifetime,
     ILogger<NotificationsController> logger) : ControllerBase
 {
     private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web);
@@ -28,6 +29,7 @@ public sealed class NotificationsController(
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly string? _connectionString = configuration.GetConnectionString("DefaultConnection");
     private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly IHostApplicationLifetime _applicationLifetime = applicationLifetime;
     private readonly ILogger<NotificationsController> _logger = logger;
 
     [HttpGet("preferences")]
@@ -174,6 +176,12 @@ public sealed class NotificationsController(
     [Produces("text/event-stream")]
     public async Task Stream(CancellationToken cancellationToken)
     {
+        using var shutdownCts = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            HttpContext.RequestAborted,
+            _applicationLifetime.ApplicationStopping);
+        var streamCancellationToken = shutdownCts.Token;
+
         var userId = GetAuthenticatedUserId();
         _logger.LogInformation("SSE stream opened for user {UserId}", userId);
         if (string.IsNullOrWhiteSpace(_connectionString))
@@ -187,19 +195,19 @@ public sealed class NotificationsController(
         Response.Headers.Append("X-Accel-Buffering", "no");
         Response.ContentType = "text/event-stream";
 
-        await WriteEventAsync("connected", new { connectedAtUtc = _timeProvider.GetUtcNow() }, cancellationToken);
+        await WriteEventAsync("connected", new { connectedAtUtc = _timeProvider.GetUtcNow() }, streamCancellationToken);
         _logger.LogDebug("SSE: flushed unread messages for user {UserId}", userId);
-        await FlushUnreadMessagesAsync(userId, cancellationToken);
+        await FlushUnreadMessagesAsync(userId, streamCancellationToken);
 
         var pendingInboxSignals = Channel.CreateUnbounded<bool>();
         var pendingEventCounters = Channel.CreateUnbounded<string>();
         using var heartbeatTimer = new PeriodicTimer(HeartbeatInterval);
 
         await using var connection = new NpgsqlConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken);
+        await connection.OpenAsync(streamCancellationToken);
         await using (var command = new NpgsqlCommand("LISTEN notification_inbox_inserted; LISTEN event_counters_updated;", connection))
         {
-            await command.ExecuteNonQueryAsync(cancellationToken);
+            await command.ExecuteNonQueryAsync(streamCancellationToken);
         }
 
         connection.Notification += (_, args) =>
@@ -214,22 +222,22 @@ public sealed class NotificationsController(
             }
         };
 
-        var waitForDatabaseSignalsTask = PumpNotificationConnectionAsync(connection, pendingInboxSignals.Writer, cancellationToken);
+        var waitForDatabaseSignalsTask = PumpNotificationConnectionAsync(connection, pendingInboxSignals.Writer, streamCancellationToken);
 
         try
         {
-            while (!cancellationToken.IsCancellationRequested)
+            while (!streamCancellationToken.IsCancellationRequested)
             {
-                var heartbeatTask = heartbeatTimer.WaitForNextTickAsync(cancellationToken).AsTask();
-                var inboxSignalTask = pendingInboxSignals.Reader.ReadAsync(cancellationToken).AsTask();
-                var eventCountersTask = pendingEventCounters.Reader.ReadAsync(cancellationToken).AsTask();
+                var heartbeatTask = heartbeatTimer.WaitForNextTickAsync(streamCancellationToken).AsTask();
+                var inboxSignalTask = pendingInboxSignals.Reader.ReadAsync(streamCancellationToken).AsTask();
+                var eventCountersTask = pendingEventCounters.Reader.ReadAsync(streamCancellationToken).AsTask();
                 var completedTask = await Task.WhenAny(heartbeatTask, inboxSignalTask, eventCountersTask);
 
                 if (completedTask == inboxSignalTask)
                 {
                     await inboxSignalTask;
                     _logger.LogDebug("SSE: database signalled new inbox messages for user {UserId}", userId);
-                    await FlushUnreadMessagesAsync(userId, cancellationToken);
+                    await FlushUnreadMessagesAsync(userId, streamCancellationToken);
                     continue;
                 }
 
@@ -240,7 +248,7 @@ public sealed class NotificationsController(
                     {
                         var doc = JsonSerializer.Deserialize<JsonElement>(payload);
                         _logger.LogDebug("SSE: broadcasting event_counters_updated payload for user {UserId}", userId);
-                        await WriteEventAsync("event_counters_updated", doc, cancellationToken);
+                        await WriteEventAsync("event_counters_updated", doc, streamCancellationToken);
                     }
                     catch (Exception ex)
                     {
@@ -254,13 +262,17 @@ public sealed class NotificationsController(
                     break;
                 }
 
-                await WriteEventAsync("ping", new { sentAtUtc = _timeProvider.GetUtcNow() }, cancellationToken);
+                await WriteEventAsync("ping", new { sentAtUtc = _timeProvider.GetUtcNow() }, streamCancellationToken);
                 _logger.LogDebug("SSE: ping sent to user {UserId}", userId);
             }
+        }
+        catch (OperationCanceledException) when (streamCancellationToken.IsCancellationRequested)
+        {
         }
         finally
         {
             pendingInboxSignals.Writer.TryComplete();
+            pendingEventCounters.Writer.TryComplete();
             await waitForDatabaseSignalsTask;
             _logger.LogInformation("SSE stream closed for user {UserId}", userId);
         }

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
-import { CalendarClock, CalendarPlus, Eye, MapPin, Pencil, Send, Users, XCircle } from "lucide-react"
+import { CalendarClock, CalendarPlus, MapPin, Pencil, Send, Users, XCircle } from "lucide-react"
 import {
   ApiError,
   confirmedCount,
@@ -11,11 +11,10 @@ import {
 } from "@/lib/store"
 import type { SchoolEvent } from "@/lib/types"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { EventImage } from "@/components/events/event-image"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { EventStatusBadge } from "@/components/status-badge"
-import { ExpandingActionButton } from "@/components/ui/expanding-action-button"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
 import { EventFormDialog } from "@/components/organizer/event-form-dialog"
@@ -168,8 +167,6 @@ export function OrganizerEvents() {
             {myEvents.map((event) => {
               const confirmed = confirmedCount(state, event.id)
               const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
-              const isDraft = event.status === "DRAFT"
-              const isCancelled = event.status === "CANCELLED"
               return (
                 <Card
                   key={event.id}
@@ -212,70 +209,6 @@ export function OrganizerEvents() {
                       </span>
                     )}
                   </CardContent>
-
-                  <CardFooter className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void handleViewRegistrations(event)
-                      }}
-                      disabled={isDraft || actionId === event.id}
-                    >
-                      <Users data-icon="inline-start" />
-                      {actionId === event.id ? "Loading..." : "Registrations"}
-                    </Button>
-                    <ExpandingActionButton
-                      variant="outline"
-                      size="sm"
-                      icon={<Eye className="size-4" />}
-                      label="Student preview"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setPreviewing(event)
-                      }}
-                    />
-                    {isDraft && (
-                      <>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            navigate(`/events/new?event=${event.id}`)
-                          }}
-                        >
-                          <Pencil data-icon="inline-start" />
-                          Edit
-                        </Button>
-                        <Button
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setPublishing(event)
-                          }}
-                          disabled={actionId === event.id}
-                        >
-                          <Send data-icon="inline-start" />
-                          {actionId === event.id ? "Publishing..." : "Publish"}
-                        </Button>
-                      </>
-                    )}
-                    {!isDraft && !isCancelled && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setCancelling(event)
-                        }}
-                      >
-                        <XCircle data-icon="inline-start" />
-                        Cancel event
-                      </Button>
-                    )}
-                  </CardFooter>
                 </Card>
               )
             })}
@@ -292,6 +225,45 @@ export function OrganizerEvents() {
                 onOpenDedicatedPage={() => navigate(`/dashboard/manage/event?id=${selectedEvent.id}`)}
                 onOpenStudentPreview={() => setPreviewing(selectedEvent)}
                 onClose={() => setIsPreviewOpen(false)}
+                actionSlot={
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleViewRegistrations(selectedEvent)}
+                      disabled={selectedEvent.status === "DRAFT" || actionId === selectedEvent.id}
+                    >
+                      <Users data-icon="inline-start" />
+                      {actionId === selectedEvent.id ? "Loading..." : "Registrations"}
+                    </Button>
+                    {selectedEvent.status === "DRAFT" && (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => navigate(`/events/new?event=${selectedEvent.id}`)}
+                        >
+                          <Pencil data-icon="inline-start" />
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => setPublishing(selectedEvent)}
+                          disabled={actionId === selectedEvent.id}
+                        >
+                          <Send data-icon="inline-start" />
+                          {actionId === selectedEvent.id ? "Publishing..." : "Publish"}
+                        </Button>
+                      </>
+                    )}
+                    {selectedEvent.status !== "DRAFT" && selectedEvent.status !== "CANCELLED" && (
+                      <Button variant="outline" size="sm" onClick={() => setCancelling(selectedEvent)}>
+                        <XCircle data-icon="inline-start" />
+                        Cancel event
+                      </Button>
+                    )}
+                  </>
+                }
               />
             </div>
           )}

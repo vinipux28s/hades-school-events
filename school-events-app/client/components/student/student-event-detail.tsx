@@ -1,15 +1,16 @@
 "use client"
 
-import { ArrowUpRight, CalendarClock, MapPin, X } from "lucide-react"
+import { AlertTriangle, ArrowUpRight, CalendarClock, MapPin, X } from "lucide-react"
 import type { Registration, SchoolEvent } from "@/lib/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { EventImageGallery } from "@/components/events/event-image-gallery"
-import { RegistrationStatusBadge } from "@/components/status-badge"
+import { EventStatusBadge, RegistrationStatusBadge } from "@/components/status-badge"
 import { ExpandingActionButton } from "@/components/ui/expanding-action-button"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
 import { CapacityMeter } from "@/components/student/student-catalog"
+import { cn } from "@/lib/utils"
 
 interface StudentEventDetailProps {
   event: SchoolEvent
@@ -37,14 +38,18 @@ export function StudentEventDetail({
   onClose,
 }: StudentEventDetailProps) {
   const isFull = confirmed >= event.capacity
+  const isCancelled = event.status === "CANCELLED"
 
   return (
-    <Card className="overflow-hidden">
+    <Card className={cn("overflow-hidden", isCancelled && "border-destructive/50 bg-destructive/5")}>
       <EventImageGallery images={event.images} alt={event.title} />
       <CardHeader>
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">{event.category}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">{event.category}</span>
+              {isCancelled && <EventStatusBadge status={event.status} />}
+            </div>
             <h3 className="text-lg font-semibold tracking-tight text-pretty">{event.title}</h3>
             <p className="max-w-2xl text-sm text-muted-foreground text-pretty">
               {event.description || "No description provided."}
@@ -63,6 +68,18 @@ export function StudentEventDetail({
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {isCancelled && (
+          <div className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            <div className="flex flex-col gap-1">
+              <span className="font-semibold uppercase tracking-[0.18em]">Cancelled</span>
+              <p className="text-sm leading-relaxed text-destructive/90">
+                This event was cancelled while you were viewing it. Registration actions are now locked.
+              </p>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col gap-2 text-sm">
           <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
             <CalendarClock className="size-3.5" />
@@ -84,13 +101,13 @@ export function StudentEventDetail({
                 <span className="font-mono text-xs text-muted-foreground">#{waitlistPosition} in line</span>
               )}
             </div>
-            <Button variant="outline" onClick={onCancel} disabled={busy}>
-              {busy ? "Cancelling..." : "Cancel registration"}
+            <Button variant="outline" onClick={onCancel} disabled={busy || isCancelled}>
+              {isCancelled ? "Registration locked" : busy ? "Cancelling..." : "Cancel registration"}
             </Button>
           </div>
         ) : (
-          <Button onClick={onRegister} disabled={busy}>
-            {busy ? "Working..." : isFull ? "Join waitlist" : "Register"}
+          <Button onClick={onRegister} disabled={busy || isCancelled}>
+            {isCancelled ? "Cancelled" : busy ? "Working..." : isFull ? "Join waitlist" : "Register"}
           </Button>
         )}
       </CardContent>
