@@ -34,8 +34,9 @@ export function OrganizerEventDetail({
 
   return (
     <Card className="overflow-hidden">
+      <EventImageGallery images={event.images} alt={event.title} />
       {(onOpenDedicatedPage || onClose) && (
-        <div className="flex items-center justify-end gap-2 border-b bg-card/80 px-4">
+        <div className="flex flex-col gap-2 border-b bg-card/80 p-4">
           {onOpenDedicatedPage && (
             <Button variant="outline" size="sm" onClick={onOpenDedicatedPage}>
               <ArrowUpRight data-icon="inline-start" />
@@ -50,7 +51,6 @@ export function OrganizerEventDetail({
           )}
         </div>
       )}
-      <EventImageGallery images={event.images} alt={event.title} />
       <CardHeader>
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">

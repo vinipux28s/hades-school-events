@@ -14,10 +14,13 @@ import {
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { StudentEventDetail } from "@/components/student/student-event-detail"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 
 export function StudentEventPage() {
   const { state, currentUser, registerForEvent, cancelRegistration, navigate, route } = useStore()
   const [actionId, setActionId] = useState("")
+  const [confirmingRegister, setConfirmingRegister] = useState(false)
+  const [confirmingCancel, setConfirmingCancel] = useState(false)
   const eventId = useMemo(() => {
     const [, search = ""] = route.split("?")
     return new URLSearchParams(search).get("id") ?? ""
@@ -47,6 +50,7 @@ export function StudentEventPage() {
       else toast.error("Could not register.")
     } finally {
       setActionId("")
+      setConfirmingRegister(false)
     }
   }
 
@@ -62,6 +66,7 @@ export function StudentEventPage() {
       else toast.error("Could not cancel.")
     } finally {
       setActionId("")
+      setConfirmingCancel(false)
     }
   }
 
@@ -97,8 +102,29 @@ export function StudentEventPage() {
         registration={registration}
         waitlistPosition={position}
         busy={actionId === event.id || actionId === registration?.id}
-        onRegister={() => void onRegister()}
-        onCancel={() => void onCancel()}
+        onRegister={() => setConfirmingRegister(true)}
+        onCancel={() => setConfirmingCancel(true)}
+      />
+      <ConfirmDialog
+        open={confirmingRegister}
+        onOpenChange={setConfirmingRegister}
+        title={`${confirmedCount(state, event.id) >= event.capacity ? "Join waitlist" : "Register"} for "${event.title}"?`}
+        description={
+          confirmedCount(state, event.id) >= event.capacity
+            ? "This event is full. You will be added to the waitlist if you continue."
+            : "Your registration will reserve a seat if capacity is still available."
+        }
+        confirmLabel={actionId === event.id ? "Working..." : confirmedCount(state, event.id) >= event.capacity ? "Join waitlist" : "Register"}
+        onConfirm={() => void onRegister()}
+      />
+      <ConfirmDialog
+        open={confirmingCancel}
+        onOpenChange={setConfirmingCancel}
+        title={`Cancel registration for "${event.title}"?`}
+        description="You will lose your current confirmed seat or waitlist position."
+        confirmLabel={actionId === registration?.id ? "Cancelling..." : "Cancel registration"}
+        destructive
+        onConfirm={() => void onCancel()}
       />
     </div>
   )

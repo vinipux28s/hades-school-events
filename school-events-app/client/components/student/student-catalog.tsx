@@ -22,12 +22,15 @@ import { formatDateRange } from "@/lib/format"
 import { StudentEventDetail } from "@/components/student/student-event-detail"
 import { isUrl } from "@/lib/url"
 import { cn } from "@/lib/utils"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 
 export function StudentCatalog() {
   const { state, currentUser, registerForEvent, cancelRegistration, filters, setFilters, refreshEvents, navigate, route } = useStore()
   const [actionId, setActionId] = useState("")
   const [selectedEventId, setSelectedEventId] = useState("")
   const [isPreviewOpen, setIsPreviewOpen] = useState(true)
+  const [registeringEvent, setRegisteringEvent] = useState<SchoolEvent | null>(null)
+  const [cancellingRegistration, setCancellingRegistration] = useState<{ id: string; title: string } | null>(null)
   const routeEventId = useMemo(() => getRouteEventId(route), [route])
 
   const events = useMemo(() => {
@@ -77,6 +80,7 @@ export function StudentCatalog() {
       else toast.error("Could not register.")
     } finally {
       setActionId("")
+      setRegisteringEvent(null)
     }
   }
 
@@ -90,6 +94,7 @@ export function StudentCatalog() {
       else toast.error("Could not cancel.")
     } finally {
       setActionId("")
+      setCancellingRegistration(null)
     }
   }
 
@@ -217,10 +222,10 @@ export function StudentCatalog() {
                           size="sm"
                           onClick={(clickEvent) => {
                             clickEvent.stopPropagation()
-                            void onCancel(myReg.id, event.title)
-                          }}
-                          disabled={actionId === myReg.id}
-                        >
+                          setCancellingRegistration({ id: myReg.id, title: event.title })
+                        }}
+                        disabled={actionId === myReg.id}
+                      >
                           {actionId === myReg.id ? "Cancelling..." : "Cancel"}
                         </Button>
                       </>
@@ -230,7 +235,7 @@ export function StudentCatalog() {
                         className="w-full"
                         onClick={(clickEvent) => {
                           clickEvent.stopPropagation()
-                          void onRegister(event)
+                          setRegisteringEvent(event)
                         }}
                         disabled={actionId === event.id}
                       >
@@ -252,10 +257,10 @@ export function StudentCatalog() {
                 registration={selectedRegistration}
                 waitlistPosition={selectedWaitlistPosition}
                 busy={actionId === selectedEvent.id || actionId === selectedRegistration?.id}
-                onRegister={() => void onRegister(selectedEvent)}
+                onRegister={() => setRegisteringEvent(selectedEvent)}
                 onCancel={() => {
                   if (!selectedRegistration) return
-                  void onCancel(selectedRegistration.id, selectedEvent.title)
+                  setCancellingRegistration({ id: selectedRegistration.id, title: selectedEvent.title })
                 }}
                 onOpenDedicatedPage={() => navigate(`/dashboard/browse/event?id=${selectedEvent.id}`)}
                 onClose={() => setIsPreviewOpen(false)}
@@ -263,6 +268,32 @@ export function StudentCatalog() {
             </div>
           )}
         </div>
+      )}
+
+      {registeringEvent && (
+        <ConfirmDialog
+          open={Boolean(registeringEvent)}
+          onOpenChange={(open) => !open && setRegisteringEvent(null)}
+          title={`${confirmedCount(state, registeringEvent.id) >= registeringEvent.capacity ? "Join waitlist" : "Register"} for "${registeringEvent.title}"?`}
+          description={
+            confirmedCount(state, registeringEvent.id) >= registeringEvent.capacity
+              ? "This event is full. You will be added to the waitlist if you continue."
+              : "Your registration will reserve a seat if capacity is still available."
+          }
+          confirmLabel={actionId === registeringEvent.id ? "Working..." : confirmedCount(state, registeringEvent.id) >= registeringEvent.capacity ? "Join waitlist" : "Register"}
+          onConfirm={() => void onRegister(registeringEvent)}
+        />
+      )}
+      {cancellingRegistration && (
+        <ConfirmDialog
+          open={Boolean(cancellingRegistration)}
+          onOpenChange={(open) => !open && setCancellingRegistration(null)}
+          title={`Cancel registration for "${cancellingRegistration.title}"?`}
+          description="You will lose your current confirmed seat or waitlist position."
+          confirmLabel={actionId === cancellingRegistration.id ? "Cancelling..." : "Cancel registration"}
+          destructive
+          onConfirm={() => void onCancel(cancellingRegistration.id, cancellingRegistration.title)}
+        />
       )}
     </div>
   )

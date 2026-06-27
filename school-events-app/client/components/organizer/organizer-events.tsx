@@ -30,6 +30,7 @@ export function OrganizerEvents() {
   const [editing, setEditing] = useState<SchoolEvent | null>(null)
   const [viewingRegs, setViewingRegs] = useState<SchoolEvent | null>(null)
   const [previewing, setPreviewing] = useState<SchoolEvent | null>(null)
+  const [publishing, setPublishing] = useState<SchoolEvent | null>(null)
   const [cancelling, setCancelling] = useState<SchoolEvent | null>(null)
   const [selectedEventId, setSelectedEventId] = useState("")
   const [isPreviewOpen, setIsPreviewOpen] = useState(true)
@@ -94,6 +95,7 @@ export function OrganizerEvents() {
       else toast.error("Could not publish.")
     } finally {
       setActionId("")
+      setPublishing(null)
     }
   }
 
@@ -251,7 +253,7 @@ export function OrganizerEvents() {
                           size="sm"
                           onClick={(e) => {
                             e.stopPropagation()
-                            void handlePublish(event)
+                            setPublishing(event)
                           }}
                           disabled={actionId === event.id}
                         >
@@ -323,6 +325,16 @@ export function OrganizerEvents() {
           open={Boolean(previewing)}
           onOpenChange={(o) => !o && setPreviewing(null)}
           event={previewing}
+        />
+      )}
+      {publishing && (
+        <ConfirmDialog
+          open={Boolean(publishing)}
+          onOpenChange={(o) => !o && setPublishing(null)}
+          title={`Publish "${publishing.title}"?`}
+          description="Publishing makes this event visible to students and opens registration immediately."
+          confirmLabel={actionId === publishing.id ? "Publishing..." : "Publish event"}
+          onConfirm={() => void handlePublish(publishing)}
         />
       )}
       {cancelling && (

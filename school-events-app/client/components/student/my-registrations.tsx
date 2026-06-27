@@ -10,10 +10,12 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { RegistrationStatusBadge } from "@/components/status-badge"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 
 export function MyRegistrations() {
   const { state, currentUser, cancelRegistration } = useStore()
   const [actionId, setActionId] = useState("")
+  const [cancellingRegistration, setCancellingRegistration] = useState<{ id: string; title: string } | null>(null)
 
   const rows = useMemo(() => {
     if (!currentUser) return []
@@ -54,6 +56,7 @@ export function MyRegistrations() {
       else toast.error("Could not cancel.")
     } finally {
       setActionId("")
+      setCancellingRegistration(null)
     }
   }
 
@@ -106,7 +109,7 @@ export function MyRegistrations() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => void onCancel(reg.id, event.title)}
+                  onClick={() => setCancellingRegistration({ id: reg.id, title: event.title })}
                   disabled={actionId === reg.id}
                 >
                   {actionId === reg.id ? "Cancelling..." : "Cancel registration"}
@@ -115,6 +118,17 @@ export function MyRegistrations() {
             </Card>
           ))}
         </div>
+      )}
+      {cancellingRegistration && (
+        <ConfirmDialog
+          open={Boolean(cancellingRegistration)}
+          onOpenChange={(open) => !open && setCancellingRegistration(null)}
+          title={`Cancel registration for "${cancellingRegistration.title}"?`}
+          description="You will lose your current confirmed seat or waitlist position."
+          confirmLabel={actionId === cancellingRegistration.id ? "Cancelling..." : "Cancel registration"}
+          destructive
+          onConfirm={() => void onCancel(cancellingRegistration.id, cancellingRegistration.title)}
+        />
       )}
     </div>
   )
