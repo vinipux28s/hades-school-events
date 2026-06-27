@@ -147,7 +147,7 @@ export function OrganizerEvents() {
         </Empty>
       ) : (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(25rem,30rem)] xl:items-start">
-          <div className="grid gap-4 lg:grid-cols-2 xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto xl:pr-3">
+          <div className="grid content-start items-start gap-4 lg:grid-cols-2 xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto xl:pr-3">
             {myEvents.map((event) => {
               const confirmed = confirmedCount(state, event.id)
               const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
@@ -156,7 +156,7 @@ export function OrganizerEvents() {
               return (
                 <Card
                   key={event.id}
-                  className={`flex cursor-pointer flex-col overflow-hidden transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
+                  className={`flex h-auto cursor-pointer self-start overflow-hidden transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
                   onClick={() => navigate(`/dashboard/manage?event=${event.id}`)}
                 >
                   <EventImage src={event.images[0]?.url} alt={event.title} className="aspect-[16/10] w-full" />
@@ -177,7 +177,7 @@ export function OrganizerEvents() {
                     </div>
                   </CardHeader>
 
-                  <CardContent className="flex flex-1 items-center gap-4 text-sm">
+                  <CardContent className="flex items-center gap-4 py-3 text-sm">
                     <span className="flex items-center gap-1.5">
                       <Users className="size-4 text-muted-foreground" />
                       <span className="font-mono">
