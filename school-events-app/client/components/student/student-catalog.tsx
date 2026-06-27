@@ -21,11 +21,13 @@ import { EventStatusBadge, RegistrationStatusBadge } from "@/components/status-b
 import { formatDateRange } from "@/lib/format"
 import { StudentEventDetail } from "@/components/student/student-event-detail"
 import { isUrl } from "@/lib/url"
+import { cn } from "@/lib/utils"
 
 export function StudentCatalog() {
   const { state, currentUser, registerForEvent, cancelRegistration, filters, setFilters, refreshEvents, navigate, route } = useStore()
   const [actionId, setActionId] = useState("")
   const [selectedEventId, setSelectedEventId] = useState("")
+  const [isPreviewOpen, setIsPreviewOpen] = useState(true)
   const routeEventId = useMemo(() => getRouteEventId(route), [route])
 
   const events = useMemo(() => {
@@ -42,6 +44,7 @@ export function StudentCatalog() {
     return filtered.sort((a, b) => a.startsAt.localeCompare(b.startsAt))
   }, [state.events, filters.name])
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? events[0] ?? null
+  const showPreviewPane = Boolean(selectedEvent) && isPreviewOpen
   const selectedRegistration =
     selectedEvent && currentUser ? activeRegistration(state, selectedEvent.id, currentUser.id) : undefined
   const selectedWaitlistPosition = selectedRegistration ? waitlistPosition(state, selectedRegistration) : null
@@ -49,6 +52,7 @@ export function StudentCatalog() {
   useEffect(() => {
     if (routeEventId) {
       setSelectedEventId(routeEventId)
+      setIsPreviewOpen(true)
     }
   }, [routeEventId])
 
@@ -141,8 +145,18 @@ export function StudentCatalog() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,0.85fr)]">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-2">
+        <div
+          className={cn(
+            "grid gap-6 xl:items-start",
+            showPreviewPane && "xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,0.85fr)]",
+          )}
+        >
+          <div
+            className={cn(
+              "grid content-start items-start gap-4 xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto",
+              showPreviewPane ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-2 xl:pr-3" : "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3",
+            )}
+          >
             {events.map((event) => {
               const confirmed = confirmedCount(state, event.id)
               const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
@@ -153,8 +167,12 @@ export function StudentCatalog() {
               return (
                 <Card
                   key={event.id}
-                  className={`flex cursor-pointer flex-col overflow-hidden transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
-                  onClick={() => navigate(`/dashboard/browse?event=${event.id}`)}
+                  className={`flex h-auto cursor-pointer self-start overflow-hidden transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
+                  onClick={() => {
+                    setSelectedEventId(event.id)
+                    setIsPreviewOpen(true)
+                    navigate(`/dashboard/browse?event=${event.id}`)
+                  }}
                 >
                   <EventImage src={event.images[0]?.url} alt={event.title} className="aspect-[16/10] w-full" />
                   <CardHeader>
@@ -171,7 +189,7 @@ export function StudentCatalog() {
                     </p>
                   </CardHeader>
 
-                  <CardContent className="flex flex-1 flex-col gap-3">
+                  <CardContent className="flex flex-col gap-3 py-3">
                     <div className="flex flex-col gap-2 text-sm">
                       <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
                         <CalendarClock className="size-3.5 shrink-0" />
@@ -230,7 +248,7 @@ export function StudentCatalog() {
             })}
           </div>
 
-          {selectedEvent && (
+          {showPreviewPane && selectedEvent && (
             <div className="xl:sticky xl:top-24 xl:self-start">
               <StudentEventDetail
                 event={selectedEvent}
@@ -245,6 +263,7 @@ export function StudentCatalog() {
                   void onCancel(selectedRegistration.id, selectedEvent.title)
                 }}
                 onOpenDedicatedPage={() => navigate(`/dashboard/browse/event?id=${selectedEvent.id}`)}
+                onClose={() => setIsPreviewOpen(false)}
               />
             </div>
           )}

@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowUpRight, CalendarClock, MapPin } from "lucide-react"
+import { ArrowUpRight, CalendarClock, MapPin, X } from "lucide-react"
 import type { Registration, SchoolEvent } from "@/lib/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
@@ -20,6 +20,7 @@ interface StudentEventDetailProps {
   onRegister: () => void
   onCancel: () => void
   onOpenDedicatedPage?: () => void
+  onClose?: () => void
 }
 
 export function StudentEventDetail({
@@ -32,6 +33,7 @@ export function StudentEventDetail({
   onRegister,
   onCancel,
   onOpenDedicatedPage,
+  onClose,
 }: StudentEventDetailProps) {
   const isFull = confirmed >= event.capacity
 
@@ -58,6 +60,11 @@ export function StudentEventDetail({
               <Button variant="outline" size="sm" onClick={onOpenDedicatedPage}>
                 <ArrowUpRight data-icon="inline-start" />
                 Open page
+              </Button>
+            )}
+            {onClose && (
+              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close event preview">
+                <X className="size-4" />
               </Button>
             )}
           </div>
