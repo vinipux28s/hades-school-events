@@ -294,7 +294,7 @@ export function CapacityMeter({
       <div className="flex items-center justify-between text-xs">
         <span className="flex items-center gap-1.5 text-muted-foreground">
           <Users className="size-3.5" />
-          {confirmed} / {capacity} seats
+          {confirmed} / {capacity} seats{waitlist > 0 ? ` - ${waitlist} waitlisted` : ""}
         </span>
         {isFull ? (
           <span className="font-mono uppercase tracking-wide text-warning">
