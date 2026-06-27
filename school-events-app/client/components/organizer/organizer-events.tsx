@@ -22,6 +22,7 @@ import { EventRegistrationsDialog } from "@/components/organizer/event-registrat
 import { OrganizerEventDetail } from "@/components/organizer/organizer-event-detail"
 import { StudentPreviewDialog } from "@/components/organizer/student-preview-dialog"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { cn } from "@/lib/utils"
 
 export function OrganizerEvents() {
   const { state, currentUser, publishEvent, cancelEvent, loadOrganizerCollections, route, navigate } = useStore()
@@ -31,6 +32,7 @@ export function OrganizerEvents() {
   const [previewing, setPreviewing] = useState<SchoolEvent | null>(null)
   const [cancelling, setCancelling] = useState<SchoolEvent | null>(null)
   const [selectedEventId, setSelectedEventId] = useState("")
+  const [isPreviewOpen, setIsPreviewOpen] = useState(true)
   const [actionId, setActionId] = useState("")
   const routeEventId = useMemo(() => getRouteEventId(route), [route])
 
@@ -44,10 +46,12 @@ export function OrganizerEvents() {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }, [state.events, currentUser])
   const selectedEvent = myEvents.find((event) => event.id === selectedEventId) ?? myEvents[0] ?? null
+  const showPreviewPane = Boolean(selectedEvent) && isPreviewOpen
 
   useEffect(() => {
     if (routeEventId) {
       setSelectedEventId(routeEventId)
+      setIsPreviewOpen(true)
     }
   }, [routeEventId])
 
@@ -146,8 +150,18 @@ export function OrganizerEvents() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(25rem,30rem)] xl:items-start">
-          <div className="grid content-start items-start gap-4 lg:grid-cols-2 xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto xl:pr-3">
+        <div
+          className={cn(
+            "grid gap-6 xl:items-start",
+            showPreviewPane && "xl:grid-cols-[minmax(0,1fr)_minmax(25rem,30rem)]",
+          )}
+        >
+          <div
+            className={cn(
+              "grid content-start items-start gap-4 xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto",
+              showPreviewPane ? "lg:grid-cols-2 xl:pr-3" : "md:grid-cols-2 xl:grid-cols-3",
+            )}
+          >
             {myEvents.map((event) => {
               const confirmed = confirmedCount(state, event.id)
               const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
@@ -157,7 +171,11 @@ export function OrganizerEvents() {
                 <Card
                   key={event.id}
                   className={`flex h-auto cursor-pointer self-start overflow-hidden transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
-                  onClick={() => navigate(`/dashboard/manage?event=${event.id}`)}
+                  onClick={() => {
+                    setSelectedEventId(event.id)
+                    setIsPreviewOpen(true)
+                    navigate(`/dashboard/manage?event=${event.id}`)
+                  }}
                 >
                   <EventImage src={event.images[0]?.url} alt={event.title} className="aspect-[16/10] w-full" />
                   <CardHeader>
@@ -261,7 +279,7 @@ export function OrganizerEvents() {
             })}
           </div>
 
-          {selectedEvent && (
+          {showPreviewPane && selectedEvent && (
             <div className="xl:sticky xl:top-24 xl:self-start">
               <OrganizerEventDetail
                 event={selectedEvent}
@@ -270,6 +288,7 @@ export function OrganizerEvents() {
                 )}
                 waitlist={waitlistFor(state, selectedEvent.id)}
                 onOpenDedicatedPage={() => navigate(`/dashboard/manage/event?id=${selectedEvent.id}`)}
+                onClose={() => setIsPreviewOpen(false)}
               />
             </div>
           )}

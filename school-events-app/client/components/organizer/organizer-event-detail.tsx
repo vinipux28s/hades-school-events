@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowUpRight, CalendarClock, MapPin, Users } from "lucide-react"
+import { ArrowUpRight, CalendarClock, MapPin, Users, X } from "lucide-react"
 import type { Registration, SchoolEvent } from "@/lib/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
@@ -18,6 +18,7 @@ interface OrganizerEventDetailProps {
   confirmed: Registration[]
   waitlist: Registration[]
   onOpenDedicatedPage?: () => void
+  onClose?: () => void
 }
 
 export function OrganizerEventDetail({
@@ -25,6 +26,7 @@ export function OrganizerEventDetail({
   confirmed,
   waitlist,
   onOpenDedicatedPage,
+  onClose,
 }: OrganizerEventDetailProps) {
   const confirmedCountValue = Math.max(confirmed.length, event.confirmedCount)
   const waitCount = waitlist.length || event.waitlistCount
@@ -51,6 +53,11 @@ export function OrganizerEventDetail({
               <Button variant="outline" size="sm" onClick={onOpenDedicatedPage}>
                 <ArrowUpRight data-icon="inline-start" />
                 Open page
+              </Button>
+            )}
+            {onClose && (
+              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close event preview">
+                <X className="size-4" />
               </Button>
             )}
           </div>
