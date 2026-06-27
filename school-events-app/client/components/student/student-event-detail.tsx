@@ -5,7 +5,7 @@ import type { Registration, SchoolEvent } from "@/lib/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { EventImageGallery } from "@/components/events/event-image-gallery"
-import { EventStatusBadge, RegistrationStatusBadge } from "@/components/status-badge"
+import { RegistrationStatusBadge } from "@/components/status-badge"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
 import { CapacityMeter } from "@/components/student/student-catalog"
@@ -39,14 +39,27 @@ export function StudentEventDetail({
 
   return (
     <Card className="overflow-hidden">
+      {(onOpenDedicatedPage || onClose) && (
+        <div className="flex items-center justify-end gap-2 border-b bg-card/80 px-4 py-3">
+          {onOpenDedicatedPage && (
+            <Button variant="outline" size="sm" onClick={onOpenDedicatedPage}>
+              <ArrowUpRight data-icon="inline-start" />
+              Open page
+            </Button>
+          )}
+          {onClose && (
+            <Button variant="outline" size="sm" onClick={onClose} aria-label="Close event preview">
+              <X data-icon="inline-start" className="size-4" />
+              Close preview
+            </Button>
+          )}
+        </div>
+      )}
       <EventImageGallery images={event.images} alt={event.title} />
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
-              <EventStatusBadge status={event.status} />
-              <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">{event.category}</span>
-            </div>
+            <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">{event.category}</span>
             <h3 className="text-lg font-semibold tracking-tight text-pretty">{event.title}</h3>
             <p className="max-w-2xl text-sm text-muted-foreground text-pretty">
               {event.description || "No description provided."}
@@ -56,18 +69,6 @@ export function StudentEventDetail({
             <div className="font-mono text-xs text-muted-foreground">
               {confirmed}/{event.capacity} confirmed - {waitlist} waitlisted
             </div>
-            {onOpenDedicatedPage && (
-              <Button variant="outline" size="sm" onClick={onOpenDedicatedPage}>
-                <ArrowUpRight data-icon="inline-start" />
-                Open page
-              </Button>
-            )}
-            {onClose && (
-              <Button variant="outline" size="sm" onClick={onClose} aria-label="Close event preview">
-                <X data-icon="inline-start" className="size-4" />
-                Close preview
-              </Button>
-            )}
           </div>
         </div>
       </CardHeader>

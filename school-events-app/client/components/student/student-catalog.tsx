@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { EventImage } from "@/components/events/event-image"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { EventStatusBadge, RegistrationStatusBadge } from "@/components/status-badge"
+import { RegistrationStatusBadge } from "@/components/status-badge"
 import { formatDateRange } from "@/lib/format"
 import { StudentEventDetail } from "@/components/student/student-event-detail"
 import { isUrl } from "@/lib/url"
@@ -178,11 +178,6 @@ export function StudentCatalog() {
                   <CardHeader>
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>
-                      {isFull && !myReg ? (
-                        <EventStatusBadge status="PUBLISHED" />
-                      ) : (
-                        <EventStatusBadge status={event.status} />
-                      )}
                     </div>
                     <p className="line-clamp-2 text-sm text-muted-foreground text-pretty">
                       {event.description || "No description provided."}

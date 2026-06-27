@@ -34,6 +34,22 @@ export function OrganizerEventDetail({
 
   return (
     <Card className="overflow-hidden">
+      {(onOpenDedicatedPage || onClose) && (
+        <div className="flex items-center justify-end gap-2 border-b bg-card/80 px-4 py-3">
+          {onOpenDedicatedPage && (
+            <Button variant="outline" size="sm" onClick={onOpenDedicatedPage}>
+              <ArrowUpRight data-icon="inline-start" />
+              Open page
+            </Button>
+          )}
+          {onClose && (
+            <Button variant="outline" size="sm" onClick={onClose} aria-label="Close event preview">
+              <X data-icon="inline-start" className="size-4" />
+              Close preview
+            </Button>
+          )}
+        </div>
+      )}
       <EventImageGallery images={event.images} alt={event.title} />
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -49,18 +65,6 @@ export function OrganizerEventDetail({
             <div className="font-mono text-xs text-muted-foreground">
               {confirmedCountValue}/{event.capacity} confirmed - {waitCount} waitlisted
             </div>
-            {onOpenDedicatedPage && (
-              <Button variant="outline" size="sm" onClick={onOpenDedicatedPage}>
-                <ArrowUpRight data-icon="inline-start" />
-                Open page
-              </Button>
-            )}
-            {onClose && (
-              <Button variant="outline" size="sm" onClick={onClose} aria-label="Close event preview">
-                <X data-icon="inline-start" className="size-4" />
-                Close preview
-              </Button>
-            )}
           </div>
         </div>
       </CardHeader>
