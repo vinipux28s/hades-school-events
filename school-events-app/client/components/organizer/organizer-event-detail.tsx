@@ -36,9 +36,9 @@ export function OrganizerEventDetail({
   const waitCount = waitlist.length || event.waitlistCount
 
   return (
-    <Card className="overflow-hidden">
+    <Card className="gap-0 overflow-hidden pt-0">
       <EventImageGallery images={event.images} alt={event.title} />
-      <CardHeader>
+      <CardHeader className="pt-4">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">

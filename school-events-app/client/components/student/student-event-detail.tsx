@@ -41,9 +41,9 @@ export function StudentEventDetail({
   const isCancelled = event.status === "CANCELLED"
 
   return (
-    <Card className={cn("overflow-hidden", isCancelled && "border-destructive/50 bg-destructive/5")}>
+    <Card className={cn("gap-0 overflow-hidden pt-0", isCancelled && "border-destructive/50 bg-destructive/5")}>
       <EventImageGallery images={event.images} alt={event.title} />
-      <CardHeader>
+      <CardHeader className="pt-4">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
