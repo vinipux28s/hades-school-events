@@ -63,8 +63,9 @@ export function StudentEventDetail({
               </Button>
             )}
             {onClose && (
-              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close event preview">
-                <X className="size-4" />
+              <Button variant="outline" size="sm" onClick={onClose} aria-label="Close event preview">
+                <X data-icon="inline-start" className="size-4" />
+                Close preview
               </Button>
             )}
           </div>
