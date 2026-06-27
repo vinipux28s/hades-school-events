@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { EventImageGallery } from "@/components/events/event-image-gallery"
 import { CapacityMeter } from "@/components/student/student-catalog"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
@@ -22,8 +23,6 @@ interface Props {
   event: SchoolEvent
 }
 
-// Read-only "as a student would see it" preview — works for drafts too, so an
-// organizer can verify the appearance before publishing.
 export function StudentPreviewDialog({ open, onOpenChange, event }: Props) {
   const { state } = useStore()
   const confirmed = confirmedCount(state, event.id)
@@ -51,7 +50,8 @@ export function StudentPreviewDialog({ open, onOpenChange, event }: Props) {
         )}
 
         <div className="rounded-lg border bg-card p-4">
-          <h3 className="text-lg font-semibold leading-snug text-pretty">{event.title}</h3>
+          <EventImageGallery images={event.images} alt={event.title} />
+          <h3 className="mt-4 text-lg font-semibold leading-snug text-pretty">{event.title}</h3>
           <p className="mt-1 text-sm text-muted-foreground text-pretty">
             {event.description || "No description provided."}
           </p>

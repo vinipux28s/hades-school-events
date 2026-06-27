@@ -12,25 +12,17 @@ import {
 import type { SchoolEvent } from "@/lib/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
+import { EventImage } from "@/components/events/event-image"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { EventStatusBadge } from "@/components/status-badge"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
-import { CapacityMeter } from "@/components/student/student-catalog"
 import { EventFormDialog } from "@/components/organizer/event-form-dialog"
 import { EventRegistrationsDialog } from "@/components/organizer/event-registrations-dialog"
 import { OrganizerEventDetail } from "@/components/organizer/organizer-event-detail"
 import { StudentPreviewDialog } from "@/components/organizer/student-preview-dialog"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { cn } from "@/lib/utils"
 
 export function OrganizerEvents() {
   const { state, currentUser, publishEvent, cancelEvent, loadOrganizerCollections, route, navigate } = useStore()
@@ -38,8 +30,10 @@ export function OrganizerEvents() {
   const [editing, setEditing] = useState<SchoolEvent | null>(null)
   const [viewingRegs, setViewingRegs] = useState<SchoolEvent | null>(null)
   const [previewing, setPreviewing] = useState<SchoolEvent | null>(null)
+  const [publishing, setPublishing] = useState<SchoolEvent | null>(null)
   const [cancelling, setCancelling] = useState<SchoolEvent | null>(null)
   const [selectedEventId, setSelectedEventId] = useState("")
+  const [isPreviewOpen, setIsPreviewOpen] = useState(true)
   const [actionId, setActionId] = useState("")
   const routeEventId = useMemo(() => getRouteEventId(route), [route])
 
@@ -53,10 +47,12 @@ export function OrganizerEvents() {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }, [state.events, currentUser])
   const selectedEvent = myEvents.find((event) => event.id === selectedEventId) ?? myEvents[0] ?? null
+  const showPreviewPane = Boolean(selectedEvent) && isPreviewOpen
 
   useEffect(() => {
     if (routeEventId) {
       setSelectedEventId(routeEventId)
+      setIsPreviewOpen(true)
     }
   }, [routeEventId])
 
@@ -99,6 +95,7 @@ export function OrganizerEvents() {
       else toast.error("Could not publish.")
     } finally {
       setActionId("")
+      setPublishing(null)
     }
   }
 
@@ -155,8 +152,18 @@ export function OrganizerEvents() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,0.85fr)]">
-          <div className="grid gap-4 lg:grid-cols-2">
+        <div
+          className={cn(
+            "grid gap-6 xl:items-start",
+            showPreviewPane && "xl:grid-cols-[minmax(0,1fr)_minmax(25rem,30rem)]",
+          )}
+        >
+          <div
+            className={cn(
+              "grid content-start items-start gap-4 xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto",
+              showPreviewPane ? "lg:grid-cols-2 xl:pr-3" : "md:grid-cols-2 xl:grid-cols-3",
+            )}
+          >
             {myEvents.map((event) => {
               const confirmed = confirmedCount(state, event.id)
               const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
@@ -165,9 +172,14 @@ export function OrganizerEvents() {
               return (
                 <Card
                   key={event.id}
-                  className={`flex cursor-pointer flex-col transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
-                  onClick={() => navigate(`/dashboard/manage?event=${event.id}`)}
+                  className={`flex h-auto cursor-pointer self-start overflow-hidden transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
+                  onClick={() => {
+                    setSelectedEventId(event.id)
+                    setIsPreviewOpen(true)
+                    navigate(`/dashboard/manage?event=${event.id}`)
+                  }}
                 >
+                  <EventImage src={event.images[0]?.url} alt={event.title} className="aspect-[16/10] w-full" />
                   <CardHeader>
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>
@@ -185,7 +197,7 @@ export function OrganizerEvents() {
                     </div>
                   </CardHeader>
 
-                  <CardContent className="flex flex-1 items-center gap-4 text-sm">
+                  <CardContent className="flex items-center gap-4 py-3 text-sm">
                     <span className="flex items-center gap-1.5">
                       <Users className="size-4 text-muted-foreground" />
                       <span className="font-mono">
@@ -241,7 +253,7 @@ export function OrganizerEvents() {
                           size="sm"
                           onClick={(e) => {
                             e.stopPropagation()
-                            void handlePublish(event)
+                            setPublishing(event)
                           }}
                           disabled={actionId === event.id}
                         >
@@ -269,7 +281,7 @@ export function OrganizerEvents() {
             })}
           </div>
 
-          {selectedEvent && (
+          {showPreviewPane && selectedEvent && (
             <div className="xl:sticky xl:top-24 xl:self-start">
               <OrganizerEventDetail
                 event={selectedEvent}
@@ -278,6 +290,7 @@ export function OrganizerEvents() {
                 )}
                 waitlist={waitlistFor(state, selectedEvent.id)}
                 onOpenDedicatedPage={() => navigate(`/dashboard/manage/event?id=${selectedEvent.id}`)}
+                onClose={() => setIsPreviewOpen(false)}
               />
             </div>
           )}
@@ -312,6 +325,16 @@ export function OrganizerEvents() {
           open={Boolean(previewing)}
           onOpenChange={(o) => !o && setPreviewing(null)}
           event={previewing}
+        />
+      )}
+      {publishing && (
+        <ConfirmDialog
+          open={Boolean(publishing)}
+          onOpenChange={(o) => !o && setPublishing(null)}
+          title={`Publish "${publishing.title}"?`}
+          description="Publishing makes this event visible to students and opens registration immediately."
+          confirmLabel={actionId === publishing.id ? "Publishing..." : "Publish event"}
+          onConfirm={() => void handlePublish(publishing)}
         />
       )}
       {cancelling && (

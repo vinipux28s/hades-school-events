@@ -12,6 +12,7 @@ export type AuthUser = {
 
 export type AuthResponse = {
   accessToken: string
+  refreshToken: string
   expiresAtUtc: string
   user: AuthUser
 }
@@ -35,6 +36,13 @@ export interface User {
 
 export type EventStatus = "DRAFT" | "PUBLISHED" | "CANCELLED"
 
+export interface EventImage {
+  id: string
+  url: string
+  publicId: string
+  displayOrder: number
+}
+
 export interface SchoolEvent {
   id: string
   organizerId: string
@@ -44,6 +52,7 @@ export interface SchoolEvent {
   startsAt: string
   endsAt: string
   location: string
+  images: EventImage[]
   capacity: number
   status: EventStatus
   createdAt: string
@@ -107,12 +116,50 @@ export interface NotificationLogEntry {
   createdAt: string
 }
 
+export type NotificationType =
+  | "RegistrationConfirmed"
+  | "RegistrationWaitlisted"
+  | "RegistrationCancelled"
+  | "WaitlistPromoted"
+  | "EventPublished"
+  | "EventCancelled"
+  | "EventReminder"
+  | "OrganizerMilestone"
+  | "OrganizerStatsDigest"
+  | "UserRoleDemoted"
+  | "WaitlistPositionChanged"
+
+export type OrganizerStatsFrequency = "Instant" | "Batch10" | "Batch100" | "Hourly2" | "Disabled"
+
+export interface NotificationMessage {
+  id: string
+  jobId?: string
+  type: NotificationType
+  subject: string
+  body: string
+  payload: Record<string, unknown>
+  createdAt: string
+  readAt?: string
+}
+
+export interface NotificationPreferences {
+  emailEnabled: boolean
+  pushEnabled: boolean
+  roleChangeNotifications: boolean
+  reminderHoursBefore: number[]
+  organizerStatsFrequency: OrganizerStatsFrequency
+  lastStatsSentAtUtc: string
+}
+
+export type NotificationConnectionState = "idle" | "connected" | "reconnecting" | "offline"
+
 export interface DBState {
   users: User[]
   events: SchoolEvent[]
   registrations: Registration[]
   jobs: NotificationJob[]
   log: NotificationLogEntry[]
+  notifications: NotificationMessage[]
   seeded: boolean
 }
 
@@ -132,6 +179,14 @@ export type EventInput = {
   location: string
   capacity: number
   status?: EventStatus
+  images: EventImageInput[]
+}
+
+export type EventImageInput = {
+  id?: string
+  url: string
+  publicId?: string
+  file?: File | null
 }
 
 export type EventApiResponse = {
@@ -143,6 +198,8 @@ export type EventApiResponse = {
   startsAtUtc: unknown
   endsAtUtc: unknown
   location: unknown
+  images?: unknown
+  imageUrl?: unknown
   capacity: unknown
   status: unknown
   createdAtUtc: unknown

@@ -15,16 +15,22 @@ import type { SchoolEvent } from "@/lib/types"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
+import { EventImage } from "@/components/events/event-image"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { EventStatusBadge, RegistrationStatusBadge } from "@/components/status-badge"
+import { RegistrationStatusBadge } from "@/components/status-badge"
 import { formatDateRange } from "@/lib/format"
 import { StudentEventDetail } from "@/components/student/student-event-detail"
 import { isUrl } from "@/lib/url"
+import { cn } from "@/lib/utils"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 
 export function StudentCatalog() {
   const { state, currentUser, registerForEvent, cancelRegistration, filters, setFilters, refreshEvents, navigate, route } = useStore()
   const [actionId, setActionId] = useState("")
   const [selectedEventId, setSelectedEventId] = useState("")
+  const [isPreviewOpen, setIsPreviewOpen] = useState(true)
+  const [registeringEvent, setRegisteringEvent] = useState<SchoolEvent | null>(null)
+  const [cancellingRegistration, setCancellingRegistration] = useState<{ id: string; title: string } | null>(null)
   const routeEventId = useMemo(() => getRouteEventId(route), [route])
 
   const events = useMemo(() => {
@@ -41,6 +47,7 @@ export function StudentCatalog() {
     return filtered.sort((a, b) => a.startsAt.localeCompare(b.startsAt))
   }, [state.events, filters.name])
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? events[0] ?? null
+  const showPreviewPane = Boolean(selectedEvent) && isPreviewOpen
   const selectedRegistration =
     selectedEvent && currentUser ? activeRegistration(state, selectedEvent.id, currentUser.id) : undefined
   const selectedWaitlistPosition = selectedRegistration ? waitlistPosition(state, selectedRegistration) : null
@@ -48,6 +55,7 @@ export function StudentCatalog() {
   useEffect(() => {
     if (routeEventId) {
       setSelectedEventId(routeEventId)
+      setIsPreviewOpen(true)
     }
   }, [routeEventId])
 
@@ -72,6 +80,7 @@ export function StudentCatalog() {
       else toast.error("Could not register.")
     } finally {
       setActionId("")
+      setRegisteringEvent(null)
     }
   }
 
@@ -85,6 +94,7 @@ export function StudentCatalog() {
       else toast.error("Could not cancel.")
     } finally {
       setActionId("")
+      setCancellingRegistration(null)
     }
   }
 
@@ -140,8 +150,18 @@ export function StudentCatalog() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,0.85fr)]">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-2">
+        <div
+          className={cn(
+            "grid gap-6 xl:items-start",
+            showPreviewPane && "xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,0.85fr)]",
+          )}
+        >
+          <div
+            className={cn(
+              "grid content-start items-start gap-4 xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto",
+              showPreviewPane ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-2 xl:pr-3" : "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3",
+            )}
+          >
             {events.map((event) => {
               const confirmed = confirmedCount(state, event.id)
               const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
@@ -152,24 +172,24 @@ export function StudentCatalog() {
               return (
                 <Card
                   key={event.id}
-                  className={`flex cursor-pointer flex-col transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
-                  onClick={() => navigate(`/dashboard/browse?event=${event.id}`)}
+                  className={`flex h-auto cursor-pointer self-start overflow-hidden transition-colors hover:border-primary/40 ${selectedEvent?.id === event.id ? "ring-2 ring-primary/30" : ""}`}
+                  onClick={() => {
+                    setSelectedEventId(event.id)
+                    setIsPreviewOpen(true)
+                    navigate(`/dashboard/browse?event=${event.id}`)
+                  }}
                 >
+                  <EventImage src={event.images[0]?.url} alt={event.title} className="aspect-[16/10] w-full" />
                   <CardHeader>
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>
-                      {isFull && !myReg ? (
-                        <EventStatusBadge status="PUBLISHED" />
-                      ) : (
-                        <EventStatusBadge status={event.status} />
-                      )}
                     </div>
                     <p className="line-clamp-2 text-sm text-muted-foreground text-pretty">
                       {event.description || "No description provided."}
                     </p>
                   </CardHeader>
 
-                  <CardContent className="flex flex-1 flex-col gap-3">
+                  <CardContent className="flex flex-col gap-3 py-3">
                     <div className="flex flex-col gap-2 text-sm">
                       <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
                         <CalendarClock className="size-3.5 shrink-0" />
@@ -202,10 +222,10 @@ export function StudentCatalog() {
                           size="sm"
                           onClick={(clickEvent) => {
                             clickEvent.stopPropagation()
-                            void onCancel(myReg.id, event.title)
-                          }}
-                          disabled={actionId === myReg.id}
-                        >
+                          setCancellingRegistration({ id: myReg.id, title: event.title })
+                        }}
+                        disabled={actionId === myReg.id}
+                      >
                           {actionId === myReg.id ? "Cancelling..." : "Cancel"}
                         </Button>
                       </>
@@ -215,7 +235,7 @@ export function StudentCatalog() {
                         className="w-full"
                         onClick={(clickEvent) => {
                           clickEvent.stopPropagation()
-                          void onRegister(event)
+                          setRegisteringEvent(event)
                         }}
                         disabled={actionId === event.id}
                       >
@@ -228,7 +248,7 @@ export function StudentCatalog() {
             })}
           </div>
 
-          {selectedEvent && (
+          {showPreviewPane && selectedEvent && (
             <div className="xl:sticky xl:top-24 xl:self-start">
               <StudentEventDetail
                 event={selectedEvent}
@@ -237,16 +257,43 @@ export function StudentCatalog() {
                 registration={selectedRegistration}
                 waitlistPosition={selectedWaitlistPosition}
                 busy={actionId === selectedEvent.id || actionId === selectedRegistration?.id}
-                onRegister={() => void onRegister(selectedEvent)}
+                onRegister={() => setRegisteringEvent(selectedEvent)}
                 onCancel={() => {
                   if (!selectedRegistration) return
-                  void onCancel(selectedRegistration.id, selectedEvent.title)
+                  setCancellingRegistration({ id: selectedRegistration.id, title: selectedEvent.title })
                 }}
                 onOpenDedicatedPage={() => navigate(`/dashboard/browse/event?id=${selectedEvent.id}`)}
+                onClose={() => setIsPreviewOpen(false)}
               />
             </div>
           )}
         </div>
+      )}
+
+      {registeringEvent && (
+        <ConfirmDialog
+          open={Boolean(registeringEvent)}
+          onOpenChange={(open) => !open && setRegisteringEvent(null)}
+          title={`${confirmedCount(state, registeringEvent.id) >= registeringEvent.capacity ? "Join waitlist" : "Register"} for "${registeringEvent.title}"?`}
+          description={
+            confirmedCount(state, registeringEvent.id) >= registeringEvent.capacity
+              ? "This event is full. You will be added to the waitlist if you continue."
+              : "Your registration will reserve a seat if capacity is still available."
+          }
+          confirmLabel={actionId === registeringEvent.id ? "Working..." : confirmedCount(state, registeringEvent.id) >= registeringEvent.capacity ? "Join waitlist" : "Register"}
+          onConfirm={() => void onRegister(registeringEvent)}
+        />
+      )}
+      {cancellingRegistration && (
+        <ConfirmDialog
+          open={Boolean(cancellingRegistration)}
+          onOpenChange={(open) => !open && setCancellingRegistration(null)}
+          title={`Cancel registration for "${cancellingRegistration.title}"?`}
+          description="You will lose your current confirmed seat or waitlist position."
+          confirmLabel={actionId === cancellingRegistration.id ? "Cancelling..." : "Cancel registration"}
+          destructive
+          onConfirm={() => void onCancel(cancellingRegistration.id, cancellingRegistration.title)}
+        />
       )}
     </div>
   )
@@ -278,7 +325,7 @@ export function CapacityMeter({
       <div className="flex items-center justify-between text-xs">
         <span className="flex items-center gap-1.5 text-muted-foreground">
           <Users className="size-3.5" />
-          {confirmed} / {capacity} seats
+          {confirmed} / {capacity} seats{waitlist > 0 ? ` - ${waitlist} waitlisted` : ""}
         </span>
         {isFull ? (
           <span className="font-mono uppercase tracking-wide text-warning">

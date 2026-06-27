@@ -5,6 +5,7 @@ using api.Contracts.Registrations;
 using api.Data;
 using api.Data.Entities;
 using api.Data.Enums;
+using api.Services.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,9 +16,11 @@ namespace api.Controllers;
 [Route("api/registrations")]
 public sealed class RegistrationsController(
     SchoolEventsDbContext dbContext,
+    INotificationOutbox notificationOutbox,
     TimeProvider timeProvider) : ControllerBase
 {
     private readonly SchoolEventsDbContext _dbContext = dbContext;
+    private readonly INotificationOutbox _notificationOutbox = notificationOutbox;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     [Authorize]
@@ -49,6 +52,7 @@ public sealed class RegistrationsController(
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         var freedConfirmedSeat = booking.Status == BookingStatus.Confirmed;
+        Booking? promotedBooking = null;
         booking.Status = BookingStatus.Cancelled;
         booking.ConfirmedAtUtc = null;
         booking.CancelledAtUtc = now;
@@ -57,7 +61,7 @@ public sealed class RegistrationsController(
 
         if (freedConfirmedSeat)
         {
-            var promotedBooking = await _dbContext.Bookings
+            promotedBooking = await _dbContext.Bookings
                 .Where(currentBooking => currentBooking.EventId == booking.EventId && currentBooking.Status == BookingStatus.Waitlisted)
                 .OrderBy(currentBooking => currentBooking.CreatedAtUtc)
                 .ThenBy(currentBooking => currentBooking.Id)
@@ -72,6 +76,52 @@ public sealed class RegistrationsController(
             }
         }
         await transaction.CommitAsync(cancellationToken);
+
+        var schoolEvent = await _dbContext.Events
+            .AsNoTracking()
+            .FirstAsync(currentEvent => currentEvent.Id == booking.EventId, cancellationToken);
+
+        await _notificationOutbox.EnqueueAsync(
+            new OutboxNotificationRequest(
+                NotificationJobType.RegistrationCancelled,
+                $"Registration cancelled for {schoolEvent.Title}",
+                $"Your registration for {schoolEvent.Title} has been cancelled.",
+                $"booking:{booking.Id}:Cancelled",
+                booking.UserId,
+                booking.EventId,
+                booking.Id,
+                new
+                {
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    location = schoolEvent.Location
+                }),
+            cancellationToken);
+
+        if (promotedBooking is not null)
+        {
+            await _notificationOutbox.EnqueueAsync(
+                new OutboxNotificationRequest(
+                    NotificationJobType.WaitlistPromoted,
+                    $"You have a spot for {schoolEvent.Title}",
+                    $"You were promoted from the waitlist and now have a confirmed spot for {schoolEvent.Title}.",
+                    $"booking:{promotedBooking.Id}:WaitlistPromoted",
+                    promotedBooking.UserId,
+                    promotedBooking.EventId,
+                    promotedBooking.Id,
+                    new
+                    {
+                        eventTitle = schoolEvent.Title,
+                        startsAtUtc = schoolEvent.StartsAtUtc,
+                        location = schoolEvent.Location
+                    }),
+                cancellationToken);
+        }
+
+        if (freedConfirmedSeat)
+        {
+            await EnqueueWaitlistPositionUpdatesAsync(schoolEvent, cancellationToken);
+        }
 
         return NoContent();
     }
@@ -121,5 +171,36 @@ public sealed class RegistrationsController(
         }
 
         return userId;
+    }
+
+    private async Task EnqueueWaitlistPositionUpdatesAsync(
+        SchoolEvent schoolEvent,
+        CancellationToken cancellationToken)
+    {
+        var waitlistedBookings = await _dbContext.Bookings
+            .AsNoTracking()
+            .Where(currentBooking => currentBooking.EventId == schoolEvent.Id && currentBooking.Status == BookingStatus.Waitlisted)
+            .OrderBy(currentBooking => currentBooking.CreatedAtUtc)
+            .ThenBy(currentBooking => currentBooking.Id)
+            .ToListAsync(cancellationToken);
+
+        var requests = waitlistedBookings.Select((waitlistedBooking, index) =>
+            new OutboxNotificationRequest(
+                NotificationJobType.WaitlistPositionChanged,
+                $"Waitlist position updated for {schoolEvent.Title}",
+                $"Your waitlist position for {schoolEvent.Title} is now #{index + 1}.",
+                $"booking:{waitlistedBooking.Id}:WaitlistPosition:{index + 1}",
+                waitlistedBooking.UserId,
+                waitlistedBooking.EventId,
+                waitlistedBooking.Id,
+                new
+                {
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    location = schoolEvent.Location,
+                    waitlistPosition = index + 1
+                }));
+
+        await _notificationOutbox.EnqueueManyAsync(requests, cancellationToken);
     }
 }

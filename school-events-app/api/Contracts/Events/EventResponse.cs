@@ -12,6 +12,7 @@ public sealed record EventResponse(
     DateTimeOffset StartsAtUtc,
     DateTimeOffset EndsAtUtc,
     string? Location,
+    IReadOnlyCollection<EventImageResponse> Images,
     int Capacity,
     int ConfirmedCount,
     int WaitlistCount,
@@ -21,6 +22,7 @@ public sealed record EventResponse(
 {
     public static EventResponse FromEntity(
         SchoolEvent schoolEvent,
+        IReadOnlyCollection<EventImageResponse> images,
         int confirmedCount = 0,
         int waitlistCount = 0)
     {
@@ -33,6 +35,7 @@ public sealed record EventResponse(
             schoolEvent.StartsAtUtc,
             schoolEvent.EndsAtUtc,
             schoolEvent.Location,
+            images,
             schoolEvent.Capacity,
             confirmedCount,
             waitlistCount,

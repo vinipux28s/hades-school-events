@@ -30,5 +30,7 @@ public sealed class SchoolEvent
 
     public User Organizer { get; set; } = null!;
 
+    public ICollection<EventImage> Images { get; set; } = new List<EventImage>();
+
     public ICollection<Booking> Bookings { get; set; } = new List<Booking>();
 }

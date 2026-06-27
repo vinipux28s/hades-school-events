@@ -1,5 +1,6 @@
 "use client"
 
+import { Users } from "lucide-react"
 import { confirmedFor, useStore, waitlistFor } from "@/lib/store"
 import type { SchoolEvent } from "@/lib/types"
 import {
@@ -9,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { EventImageGallery } from "@/components/events/event-image-gallery"
 import {
   Table,
   TableBody,
@@ -18,7 +20,6 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Users } from "lucide-react"
 import { formatDateTime } from "@/lib/format"
 
 interface Props {
@@ -40,9 +41,11 @@ export function EventRegistrationsDialog({ open, onOpenChange, event }: Props) {
         <DialogHeader>
           <DialogTitle className="text-pretty">{event.title}</DialogTitle>
           <DialogDescription>
-            {confirmed.length} / {event.capacity} confirmed · {waitlist.length} waitlisted
+            {confirmed.length} / {event.capacity} confirmed - {waitlist.length} waitlisted
           </DialogDescription>
         </DialogHeader>
+
+        <EventImageGallery images={event.images} alt={event.title} />
 
         <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold">Confirmed</h3>

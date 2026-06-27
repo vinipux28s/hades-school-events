@@ -25,7 +25,8 @@ public sealed class AuthService(
     IDistributedCache distributedCache,
     IOptions<ExternalAuthOptions> externalAuthOptions,
     IOptions<JwtOptions> jwtOptions,
-    TimeProvider timeProvider) : IAuthService
+    TimeProvider timeProvider,
+    api.Services.Notifications.INotificationOutbox notificationOutbox) : IAuthService
 {
     private const string GoogleScope = "openid email profile";
     private const string GitHubScope = "read:user user:email";
@@ -39,6 +40,7 @@ public sealed class AuthService(
     private readonly ExternalAuthOptions _externalAuthOptions = externalAuthOptions.Value;
     private readonly JwtOptions _jwtOptions = jwtOptions.Value;
     private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly api.Services.Notifications.INotificationOutbox _notificationOutbox = notificationOutbox;
 
     public async Task<AuthResponse> RegisterLocalAsync(RegisterRequest request, CancellationToken cancellationToken)
     {
@@ -80,6 +82,26 @@ public sealed class AuthService(
 
         _dbContext.Users.Add(user);
         await _dbContext.SaveChangesAsync(cancellationToken);
+
+        // enqueue a welcome email via the notification outbox (best-effort)
+        try
+        {
+            await _notificationOutbox.EnqueueAsync(
+                new api.Services.Notifications.OutboxNotificationRequest(
+                    api.Data.Enums.NotificationJobType.UserRegistered,
+                    "Welcome to Hades",
+                    $"Welcome {user.DisplayName ?? user.Email}! Your account is ready.",
+                    $"welcome:user:{user.Id}",
+                    user.Id,
+                    null,
+                    null,
+                    new { userEmail = user.Email, displayName = user.DisplayName }),
+                cancellationToken);
+        }
+        catch
+        {
+            // swallow - do not block registration on email enqueue failure
+        }
 
         return await IssueAuthResponseAsync(user, cancellationToken);
     }

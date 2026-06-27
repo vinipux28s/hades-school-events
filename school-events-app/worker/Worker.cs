@@ -1,16 +1,637 @@
+using System.Text.Json;
+using System.Threading.Channels;
+using api.Data;
+using api.Data.Entities;
+using api.Data.Enums;
+using api.Services.Notifications;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Npgsql;
+
 namespace worker;
 
-public class Worker(ILogger<Worker> logger) : BackgroundService
+public sealed class Worker(
+    ILogger<Worker> logger,
+    IServiceScopeFactory scopeFactory,
+    IEmailSender emailSender,
+    IConfiguration configuration,
+    IOptionsMonitor<AppOptions> appOptions,
+    TimeProvider timeProvider) : BackgroundService
 {
+    private static readonly TimeSpan RecoverySweepInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan ReminderInterval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan OrganizerStatsInterval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan StaleProcessingWindow = TimeSpan.FromMinutes(10);
+    private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly string? _connectionString = configuration.GetConnectionString("DefaultConnection");
+    private readonly SemaphoreSlim _processLock = new(1, 1);
+    private readonly IEmailSender _emailSender = emailSender;
+    private readonly IOptionsMonitor<AppOptions> _appOptions = appOptions;
+    private readonly Channel<bool> _pendingJobSignals = Channel.CreateUnbounded<bool>();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (string.IsNullOrWhiteSpace(_connectionString))
+        {
+            logger.LogError("DefaultConnection is not configured. Notification worker cannot start.");
+            return;
+        }
+
+        logger.LogInformation("Notification worker started.");
+        _pendingJobSignals.Writer.TryWrite(true);
+        await Task.WhenAll(
+            ListenForOutboxNotificationsAsync(stoppingToken),
+            RunPendingJobPumpAsync(stoppingToken),
+            RunRecoverySweepAsync(stoppingToken),
+            RunReminderSweepAsync(stoppingToken),
+            RunOrganizerStatsSweepAsync(stoppingToken));
+    }
+
+    private async Task ListenForOutboxNotificationsAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (logger.IsEnabled(LogLevel.Information))
+            try
             {
-                logger.LogInformation("Worker running at: {time}", DateTimeOffset.Now);
+                await using var connection = new NpgsqlConnection(_connectionString);
+                await connection.OpenAsync(stoppingToken);
+
+                await using (var command = new NpgsqlCommand("LISTEN notification_job_inserted;", connection))
+                {
+                    await command.ExecuteNonQueryAsync(stoppingToken);
+                }
+
+                connection.Notification += (_, args) =>
+                {
+                    logger.LogDebug("Received database notification {Channel}: {Payload}", args.Channel, args.Payload);
+                    if (args.Channel == "notification_job_inserted")
+                    {
+                        _pendingJobSignals.Writer.TryWrite(true);
+                    }
+                };
+
+                while (!stoppingToken.IsCancellationRequested)
+                {
+                    await connection.WaitAsync(stoppingToken);
+                }
             }
-            await Task.Delay(1000, stoppingToken);
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "PostgreSQL LISTEN connection failed. Reconnecting after delay.");
+                await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+            }
         }
+    }
+
+    private async Task RunPendingJobPumpAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await _pendingJobSignals.Reader.ReadAsync(stoppingToken);
+            await ProcessPendingOutboxJobsAsync(stoppingToken);
+            while (_pendingJobSignals.Reader.TryRead(out _))
+            {
+            }
+        }
+    }
+
+    private async Task RunRecoverySweepAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await Task.Delay(RecoverySweepInterval, stoppingToken);
+            _pendingJobSignals.Writer.TryWrite(true);
+        }
+    }
+
+    private async Task RunReminderSweepAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await EnqueueDueEventRemindersAsync(stoppingToken);
+            await Task.Delay(ReminderInterval, stoppingToken);
+        }
+    }
+
+    private async Task EnqueueDueEventRemindersAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<SchoolEventsDbContext>();
+        var now = timeProvider.GetUtcNow();
+        var windowEnd = now.AddHours(24);
+
+        var candidates = await dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.Status == BookingStatus.Confirmed
+                && booking.Event.Status == EventStatus.Published
+                && booking.Event.StartsAtUtc > now
+                && booking.Event.StartsAtUtc <= windowEnd)
+            .OrderBy(booking => booking.Event.StartsAtUtc)
+            .Select(booking => new
+            {
+                booking.Id,
+                booking.UserId,
+                booking.EventId,
+                booking.Event.Title,
+                booking.Event.StartsAtUtc,
+                booking.Event.Location
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var candidate in candidates)
+        {
+            var preference = await GetOrCreatePreferenceAsync(dbContext, candidate.UserId, cancellationToken);
+            var hoursUntilStart = (int)Math.Ceiling((candidate.StartsAtUtc - now).TotalHours);
+            if (!preference.ReminderHoursBefore.Contains(hoursUntilStart))
+            {
+                continue;
+            }
+
+            var idempotencyKey = $"reminder:{candidate.Id}:{hoursUntilStart}";
+            var exists = await dbContext.NotificationJobs.AnyAsync(
+                job => job.IdempotencyKey == idempotencyKey,
+                cancellationToken);
+
+            if (exists)
+            {
+                continue;
+            }
+
+            dbContext.NotificationJobs.Add(new NotificationJob
+            {
+                Id = Guid.NewGuid(),
+                Type = NotificationJobType.EventReminder,
+                UserId = candidate.UserId,
+                EventId = candidate.EventId,
+                BookingId = candidate.Id,
+                Subject = $"{candidate.Title} starts in {hoursUntilStart}h",
+                Body = $"Reminder: {candidate.Title} starts at {candidate.StartsAtUtc:yyyy-MM-dd HH:mm} UTC.",
+                IdempotencyKey = idempotencyKey,
+                PayloadJson = JsonSerializer.Serialize(
+                    new
+                    {
+                        type = NotificationJobType.EventReminder.ToString(),
+                        icon = NotificationMetadata.IconFor(NotificationJobType.EventReminder),
+                        eventId = candidate.EventId,
+                        bookingId = candidate.Id,
+                        data = new
+                        {
+                            eventTitle = candidate.Title,
+                            startsAtUtc = candidate.StartsAtUtc,
+                            candidate.Location,
+                            reminderHoursBefore = hoursUntilStart
+                        }
+                    },
+                    PayloadJsonOptions),
+                ProcessAfterUtc = now,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            });
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        
+    }
+
+    private async Task ProcessPendingOutboxJobsAsync(CancellationToken cancellationToken)
+    {
+        if (!await _processLock.WaitAsync(0, cancellationToken))
+        {
+            return;
+        }
+
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<SchoolEventsDbContext>();
+            var now = timeProvider.GetUtcNow();
+            var staleLockBeforeUtc = now.Subtract(StaleProcessingWindow);
+            var jobs = await dbContext.NotificationJobs
+                .Where(job =>
+                    (job.Status == NotificationJobStatus.Pending && job.ProcessAfterUtc <= now)
+                    || (job.Status == NotificationJobStatus.Processing
+                        && job.LockedAtUtc != null
+                        && job.LockedAtUtc <= staleLockBeforeUtc))
+                .OrderBy(job => job.CreatedAtUtc)
+                .Take(50)
+                .ToListAsync(cancellationToken);
+
+            logger.LogDebug("Processing {Count} pending notification jobs", jobs.Count);
+            foreach (var job in jobs)
+            {
+                logger.LogDebug("Processing job {JobId} Type={Type} Status={Status} Attempts={Attempts}", job.Id, job.Type, job.Status, job.Attempts);
+                await ProcessJobAsync(dbContext, job, cancellationToken);
+            }
+        }
+        finally
+        {
+            _processLock.Release();
+        }
+    }
+
+    private async Task ProcessJobAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob job,
+        CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+            logger.LogDebug("ProcessJobAsync start {JobId} Type={Type} Attempts={Attempts}", job.Id, job.Type, job.Attempts);
+        job.Status = NotificationJobStatus.Processing;
+        job.Attempts += 1;
+        job.LockedAtUtc = now;
+        job.UpdatedAtUtc = now;
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            if (job.Type == NotificationJobType.EventCancelled && job.EventId.HasValue)
+            {
+                logger.LogDebug("Job {JobId} is an EventCancelled fan-out; starting fan-out to recipients.", job.Id);
+                await FanOutEventCancellationAsync(dbContext, job, cancellationToken);
+            }
+            else if (job.UserId.HasValue)
+            {
+                logger.LogDebug("Job {JobId} delivering to user {UserId}", job.Id, job.UserId.Value);
+                await DeliverToUserAsync(dbContext, job, job.UserId.Value, cancellationToken);
+            }
+            else
+            {
+                logger.LogWarning("Notification job {JobId} has no recipient or fan-out target.", job.Id);
+            }
+
+            job.Status = NotificationJobStatus.Sent;
+            job.ProcessedAtUtc = timeProvider.GetUtcNow();
+            job.UpdatedAtUtc = job.ProcessedAtUtc.Value;
+            job.LastError = null;
+            logger.LogInformation("Notification job {JobId} sent successfully in {Attempts} attempts", job.Id, job.Attempts);
+
+            if (job.Type == NotificationJobType.RegistrationConfirmed && job.EventId.HasValue)
+            {
+                await EnqueueOrganizerRegistrationAlertAsync(dbContext, job, cancellationToken);
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Notification job {JobId} failed.", job.Id);
+            job.Status = job.Attempts >= job.MaxAttempts
+                ? NotificationJobStatus.Failed
+                : NotificationJobStatus.Pending;
+            job.LastError = exception.Message;
+            job.ProcessAfterUtc = timeProvider.GetUtcNow().AddMinutes(Math.Min(job.Attempts * 2, 30));
+            job.UpdatedAtUtc = timeProvider.GetUtcNow();
+            logger.LogWarning("Job {JobId} scheduled for retry at {RetryAt} status {Status}", job.Id, job.ProcessAfterUtc, job.Status);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task RunOrganizerStatsSweepAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await EnqueueOrganizerStatsDigestsAsync(stoppingToken);
+            await Task.Delay(OrganizerStatsInterval, stoppingToken);
+        }
+    }
+
+    private async Task EnqueueOrganizerRegistrationAlertAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob sourceJob,
+        CancellationToken cancellationToken)
+    {
+        var schoolEvent = await dbContext.Events
+            .AsNoTracking()
+            .Where(currentEvent => currentEvent.Id == sourceJob.EventId)
+            .Select(currentEvent => new
+            {
+                currentEvent.Id,
+                currentEvent.Title,
+                currentEvent.OrganizerId
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (schoolEvent is null)
+        {
+            return;
+        }
+
+        var preference = await GetOrCreatePreferenceAsync(dbContext, schoolEvent.OrganizerId, cancellationToken);
+        var confirmedCount = await dbContext.Bookings.CountAsync(
+            booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+
+        var shouldNotify = preference.OrganizerStatsFrequency switch
+        {
+            OrganizerStatsFrequency.Instant => true,
+            OrganizerStatsFrequency.Batch10 => confirmedCount > 0 && confirmedCount % 10 == 0,
+            OrganizerStatsFrequency.Batch100 => confirmedCount > 0 && confirmedCount % 100 == 0,
+            _ => false
+        };
+
+        if (!shouldNotify)
+        {
+            return;
+        }
+
+        var idempotencyKey = preference.OrganizerStatsFrequency == OrganizerStatsFrequency.Instant
+            ? $"organizer:{schoolEvent.Id}:registration:{sourceJob.BookingId}"
+            : $"organizer:{schoolEvent.Id}:milestone:{confirmedCount}";
+
+        var exists = await dbContext.NotificationJobs.AnyAsync(
+            job => job.IdempotencyKey == idempotencyKey,
+            cancellationToken);
+
+        if (exists)
+        {
+            return;
+        }
+
+        var type = preference.OrganizerStatsFrequency == OrganizerStatsFrequency.Instant
+            ? NotificationJobType.OrganizerStatsDigest
+            : NotificationJobType.OrganizerMilestone;
+
+        dbContext.NotificationJobs.Add(CreateOrganizerJob(
+            type,
+            schoolEvent.OrganizerId,
+            schoolEvent.Id,
+            idempotencyKey,
+            $"{schoolEvent.Title} has {confirmedCount} confirmed registrations",
+            $"Registration total for {schoolEvent.Title}: {confirmedCount}.",
+            new
+            {
+                eventTitle = schoolEvent.Title,
+                confirmedCount,
+                frequency = preference.OrganizerStatsFrequency.ToString()
+            }));
+    }
+
+    private async Task EnqueueOrganizerStatsDigestsAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<SchoolEventsDbContext>();
+        var now = timeProvider.GetUtcNow();
+        var dueBeforeUtc = now.AddHours(-2);
+        var duePreferences = await dbContext.UserNotificationPreferences
+            .Where(preference => preference.OrganizerStatsFrequency == OrganizerStatsFrequency.Hourly2
+                && preference.LastStatsSentAtUtc <= dueBeforeUtc)
+            .ToListAsync(cancellationToken);
+
+        foreach (var preference in duePreferences)
+        {
+            var newRegistrationCount = await dbContext.Bookings.CountAsync(
+                booking => booking.Status == BookingStatus.Confirmed
+                    && booking.CreatedAtUtc > preference.LastStatsSentAtUtc
+                    && booking.CreatedAtUtc <= now
+                    && booking.Event.OrganizerId == preference.UserId,
+                cancellationToken);
+
+            if (newRegistrationCount > 0)
+            {
+                var idempotencyKey = $"organizer:{preference.UserId}:digest:{now.ToUnixTimeSeconds() / 7200}";
+                var exists = await dbContext.NotificationJobs.AnyAsync(
+                    job => job.IdempotencyKey == idempotencyKey,
+                    cancellationToken);
+
+                if (!exists)
+                {
+                    dbContext.NotificationJobs.Add(CreateOrganizerJob(
+                        NotificationJobType.OrganizerStatsDigest,
+                        preference.UserId,
+                        null,
+                        idempotencyKey,
+                        "Registration digest",
+                        $"{newRegistrationCount} new confirmed registrations arrived in the last 2 hours.",
+                        new
+                        {
+                            newRegistrationCount,
+                            windowStartedAtUtc = preference.LastStatsSentAtUtc,
+                            windowEndedAtUtc = now
+                        }));
+                }
+            }
+
+            preference.LastStatsSentAtUtc = now;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private NotificationJob CreateOrganizerJob(
+        NotificationJobType type,
+        Guid organizerId,
+        Guid? eventId,
+        string idempotencyKey,
+        string subject,
+        string body,
+        object payload)
+    {
+        var now = timeProvider.GetUtcNow();
+        return new NotificationJob
+        {
+            Id = Guid.NewGuid(),
+            Type = type,
+            UserId = organizerId,
+            EventId = eventId,
+            Subject = subject,
+            Body = body,
+            IdempotencyKey = idempotencyKey,
+            PayloadJson = JsonSerializer.Serialize(
+                new
+                {
+                    type = type.ToString(),
+                    icon = NotificationMetadata.IconFor(type),
+                    userId = organizerId,
+                    eventId,
+                    data = payload
+                },
+                PayloadJsonOptions),
+            ProcessAfterUtc = now,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+    }
+
+    private async Task FanOutEventCancellationAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob job,
+        CancellationToken cancellationToken)
+    {
+        var recipientIds = await dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.EventId == job.EventId
+                && (booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.Waitlisted))
+            .Select(booking => booking.UserId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        if (job.UserId.HasValue)
+        {
+            recipientIds.Add(job.UserId.Value);
+        }
+
+        foreach (var recipientId in recipientIds.Distinct())
+        {
+            await DeliverToUserAsync(dbContext, job, recipientId, cancellationToken);
+        }
+    }
+
+    private async Task DeliverToUserAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob job,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        logger.LogDebug("DeliverToUserAsync: job {JobId} to user {UserId} type {Type}", job.Id, userId, job.Type);
+        var preference = await GetOrCreatePreferenceAsync(dbContext, userId, cancellationToken);
+        var forceSecurityNotice = job.Type == NotificationJobType.UserRoleDemoted;
+        var sendEmail = ShouldSendEmail(job.Type) && preference.EmailEnabled;
+        var deliverInApp = forceSecurityNotice || preference.PushEnabled;
+
+        Guid? inboxMessageId = null;
+        if (sendEmail || deliverInApp)
+        {
+            inboxMessageId = await EnsureInboxMessageAsync(dbContext, job, userId, cancellationToken);
+        }
+
+        if (sendEmail)
+        {
+            var emailAlreadyLogged = await HasDeliveryLogAsync(dbContext, job.Id, userId, NotificationChannel.Email, cancellationToken);
+            if (!emailAlreadyLogged)
+            {
+                var recipient = await dbContext.Users
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(user => user.Id == userId, cancellationToken)
+                    ?? throw new InvalidOperationException($"Notification recipient {userId} was not found.");
+
+                try
+                {
+                    var clientBaseUrl = _appOptions.CurrentValue.ClientBaseUrl.TrimEnd('/');
+                    await _emailSender.SendAsync(job, recipient, inboxMessageId!.Value, clientBaseUrl, cancellationToken);
+                    await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Email, cancellationToken);
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                    logger.LogInformation("Email sent for job {JobId} to user {UserId} ({Email})", job.Id, userId, recipient.Email);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Failed to send email for job {JobId} to user {UserId}", job.Id, userId);
+                    throw;
+                }
+            }
+        }
+
+        if (deliverInApp)
+        {
+            await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.InApp, cancellationToken);
+            await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Push, cancellationToken);
+            logger.LogInformation("Delivery logs added for job {JobId} user {UserId}", job.Id, userId);
+        }
+    }
+
+    private async Task<Guid> EnsureInboxMessageAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob job,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var existing = await dbContext.NotificationInboxMessages
+            .FirstOrDefaultAsync(message => message.JobId == job.Id && message.UserId == userId, cancellationToken);
+
+        if (existing is not null)
+        {
+            return existing.Id;
+        }
+
+        var inboxMessage = new NotificationInboxMessage
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            JobId = job.Id,
+            Type = job.Type,
+            Subject = job.Subject,
+            Body = job.Body,
+            PayloadJson = job.PayloadJson,
+            CreatedAtUtc = timeProvider.GetUtcNow()
+        };
+        dbContext.NotificationInboxMessages.Add(inboxMessage);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        logger.LogDebug("Queued in-app message {MessageId} for job {JobId} user {UserId}", inboxMessage.Id, job.Id, userId);
+        return inboxMessage.Id;
+    }
+
+    private static bool ShouldSendEmail(NotificationJobType jobType)
+    {
+        return jobType is NotificationJobType.RegistrationConfirmed
+            or NotificationJobType.RegistrationWaitlisted
+            or NotificationJobType.WaitlistPromoted
+            or NotificationJobType.OrganizerStatsDigest
+            or NotificationJobType.OrganizerMilestone
+            or NotificationJobType.EventReminder
+            or NotificationJobType.EventCancelled
+            or NotificationJobType.UserRegistered;
+    }
+
+    private static Task<bool> HasDeliveryLogAsync(
+        SchoolEventsDbContext dbContext,
+        Guid jobId,
+        Guid userId,
+        NotificationChannel channel,
+        CancellationToken cancellationToken)
+    {
+        return dbContext.NotificationDeliveryLogs.AnyAsync(
+            log => log.JobId == jobId && log.UserId == userId && log.Channel == channel,
+            cancellationToken);
+    }
+
+    private async Task AddDeliveryLogAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob job,
+        Guid userId,
+        NotificationChannel channel,
+        CancellationToken cancellationToken)
+    {
+        var exists = await HasDeliveryLogAsync(dbContext, job.Id, userId, channel, cancellationToken);
+
+        if (exists)
+        {
+            return;
+        }
+
+        dbContext.NotificationDeliveryLogs.Add(new NotificationDeliveryLog
+        {
+            Id = Guid.NewGuid(),
+            JobId = job.Id,
+            UserId = userId,
+            Channel = channel,
+            Subject = job.Subject,
+            Body = job.Body,
+            DeliveredAtUtc = timeProvider.GetUtcNow()
+        });
+    }
+
+    private async Task<UserNotificationPreference> GetOrCreatePreferenceAsync(
+        SchoolEventsDbContext dbContext,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var preference = await dbContext.UserNotificationPreferences
+            .FirstOrDefaultAsync(entry => entry.UserId == userId, cancellationToken);
+
+        if (preference is not null)
+        {
+            return preference;
+        }
+
+        preference = new UserNotificationPreference
+        {
+            UserId = userId,
+            LastStatsSentAtUtc = timeProvider.GetUtcNow()
+        };
+        dbContext.UserNotificationPreferences.Add(preference);
+        return preference;
     }
 }

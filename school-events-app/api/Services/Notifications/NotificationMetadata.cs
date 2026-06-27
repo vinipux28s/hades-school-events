@@ -1,0 +1,23 @@
+using api.Data.Enums;
+
+namespace api.Services.Notifications;
+
+public static class NotificationMetadata
+{
+    public static string IconFor(NotificationJobType type)
+    {
+        return type switch
+        {
+            NotificationJobType.RegistrationConfirmed => "party-popper",
+            NotificationJobType.RegistrationWaitlisted => "hourglass",
+            NotificationJobType.WaitlistPromoted => "rocket",
+            NotificationJobType.UserRoleDemoted => "shield-alert",
+            NotificationJobType.EventCancelled => "calendar-x",
+            NotificationJobType.EventReminder => "bell",
+            NotificationJobType.OrganizerMilestone => "chart-spline",
+            NotificationJobType.OrganizerStatsDigest => "chart-no-axes-combined",
+            NotificationJobType.WaitlistPositionChanged => "list-ordered",
+            _ => "bell"
+        };
+    }
+}

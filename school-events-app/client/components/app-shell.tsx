@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   LogOut,
   RefreshCw,
+  Radio,
   Shield,
   Ticket,
   User as UserIcon,
@@ -22,25 +23,18 @@ import { MyRegistrations } from "@/components/student/my-registrations"
 import { OrganizerEvents } from "@/components/organizer/organizer-events"
 import { OrganizerEventPage } from "@/components/organizer/organizer-event-page"
 import { ActivityCenter } from "@/components/notifications/activity-center"
+import { NotificationDetailPage } from "@/components/notifications/notification-detail"
 import { ProfilePanel } from "@/components/profile-panel"
 
 type View = "events" | "registrations" | "manage" | "activity" | "profile"
 
 export function AppShell() {
-  const { currentUser, logout, state, refreshEvents, route, navigate } = useStore()
+  const { currentUser, logout, state, refreshEvents, route, navigate, notificationStatus } = useStore()
   const isOrganizer = currentUser?.role === "organizer" || currentUser?.role === "superadmin"
   const view = resolveView(route, isOrganizer)
 
-  // Pending/processing jobs relevant to this user, for the nav indicator.
-  const myJobsInFlight = currentUser
-    ? state.jobs.filter((j) => {
-        if (j.status !== "pending" && j.status !== "processing") return false
-        if (isOrganizer) {
-          const event = state.events.find((e) => e.id === j.eventId)
-          return event?.organizerId === currentUser.id
-        }
-        return j.userId === currentUser.id
-      }).length
+  const unreadNotificationCount = currentUser
+    ? state.notifications.filter((notification) => !notification.readAt).length
     : 0
 
   const studentNav: { id: View; label: string; icon: typeof LayoutGrid }[] = [
@@ -88,6 +82,15 @@ export function AppShell() {
               </Badge>
             )}
             {currentUser && (
+              <Badge
+                variant="outline"
+                className="hidden gap-1.5 font-mono text-[0.7rem] uppercase tracking-wide md:inline-flex"
+              >
+                <Radio className={notificationStatus === "connected" ? "size-3 text-success" : "size-3 text-warning"} />
+                {notificationStatus}
+              </Badge>
+            )}
+            {currentUser && (
               <div className="hidden max-w-48 text-right leading-tight sm:block">
                 <p className="truncate text-sm font-medium">{currentUser.name}</p>
                 <p className="truncate text-xs font-mono text-muted-foreground">{currentUser.email}</p>
@@ -115,7 +118,7 @@ export function AppShell() {
             {nav.map((item) => {
               const Icon = item.icon
               const active = view === item.id
-              const showCount = item.id === "activity" && myJobsInFlight > 0
+              const showCount = item.id === "activity" && unreadNotificationCount > 0
               return (
                 <button
                   key={item.id}
@@ -132,7 +135,7 @@ export function AppShell() {
                   {item.label}
                   {showCount && (
                     <span className="flex size-5 items-center justify-center rounded-full bg-info text-[0.65rem] font-mono text-info-foreground">
-                      {myJobsInFlight}
+                      {unreadNotificationCount}
                     </span>
                   )}
                 </button>
@@ -147,7 +150,12 @@ export function AppShell() {
         {view === "registrations" && <MyRegistrations />}
         {view === "manage" &&
           (route.startsWith("/dashboard/manage/event") ? <OrganizerEventPage /> : <OrganizerEvents />)}
-        {view === "activity" && <ActivityCenter />}
+        {view === "activity" &&
+          (route.startsWith("/dashboard/activity/notification") ? (
+            <NotificationDetailPage />
+          ) : (
+            <ActivityCenter />
+          ))}
         {view === "profile" && <ProfilePanel />}
       </main>
     </div>

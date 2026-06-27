@@ -5,10 +5,14 @@ import type {
   AuthState,
   EventApiResponse,
   EventFilters,
+  EventImage,
+  EventImageInput,
   EventInput,
   EventStatus,
   Registration,
   RegistrationStatus,
+  NotificationMessage,
+  NotificationPreferences,
   SchoolEvent,
   User,
 } from "@/lib/types"
@@ -58,7 +62,47 @@ export async function fetchEvent(id: string, auth: AuthState) {
   return normalizeEvent((await response.json()) as EventApiResponse)
 }
 
+export async function uploadEventImages(auth: AuthState, files: File[]) {
+  const formData = new FormData()
+  files.forEach((file) => formData.append("files", file))
+
+  const response = await fetch(`${apiBaseUrl}/api/events/images`, {
+    method: "POST",
+    headers: buildHeaders(auth),
+    body: formData,
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to upload the event images.")
+  }
+
+  const payload = (await response.json()) as Array<Record<string, unknown>>
+  const uploadedImages = payload.map(normalizeUploadedEventImage)
+  if (uploadedImages.length !== files.length) {
+    throw new ApiError(500, "The event image upload response was invalid.")
+  }
+
+  return uploadedImages
+}
+
+export async function releaseEventImages(auth: AuthState, publicIds: string[]) {
+  const response = await fetch(`${apiBaseUrl}/api/events/images/release`, {
+    method: "POST",
+    headers: {
+      ...buildHeaders(auth),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ publicIds }),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to release unused event images.")
+  }
+}
+
 export async function upsertEvent(auth: AuthState, input: EventInput, eventId?: string) {
+  const images = await buildEventImagePayload(auth, input.images)
+
   const response = await fetch(eventId ? `${apiBaseUrl}/api/events/${eventId}` : `${apiBaseUrl}/api/events`, {
     method: eventId ? "PUT" : "POST",
     headers: {
@@ -72,6 +116,7 @@ export async function upsertEvent(auth: AuthState, input: EventInput, eventId?: 
       startsAtUtc: new Date(input.startsAt).toISOString(),
       endsAtUtc: new Date(input.endsAt).toISOString(),
       location: input.location.trim() || null,
+      images,
       capacity: Number(input.capacity),
       status: statusToNumber(input.status ?? "DRAFT"),
     }),
@@ -98,7 +143,7 @@ export async function publishEvent(auth: AuthState, event: SchoolEvent) {
     throw await toApiError(response, "Unable to publish the event.")
   }
 
-  return upsertEvent(auth, { ...event, status: "PUBLISHED" }, event.id)
+  return upsertEvent(auth, toEventInput(event, "PUBLISHED"), event.id)
 }
 
 export async function cancelEvent(auth: AuthState, event: SchoolEvent) {
@@ -115,7 +160,7 @@ export async function cancelEvent(auth: AuthState, event: SchoolEvent) {
     throw await toApiError(response, "Unable to cancel the event.")
   }
 
-  return upsertEvent(auth, { ...event, status: "CANCELLED" }, event.id)
+  return upsertEvent(auth, toEventInput(event, "CANCELLED"), event.id)
 }
 
 export async function registerForEvent(auth: AuthState, eventId: string) {
@@ -154,8 +199,9 @@ export async function fetchMyRegistrations(auth: AuthState) {
     throw await toApiError(response, "Unable to load your registrations.")
   }
 
+  const userId = auth.user?.id ?? ""
   return ((await response.json()) as Array<Record<string, unknown>>).map((entry) =>
-    normalizeRegistration(entry, "student"),
+    normalizeRegistration({ ...entry, userId }, "student"),
   )
 }
 
@@ -270,7 +316,77 @@ export async function fetchOrganizerWaitlist(auth: AuthState, eventId: string) {
   )
 }
 
+export async function fetchNotificationInbox(auth: AuthState, includeRead = true) {
+  const response = await fetch(`${apiBaseUrl}/api/notifications/inbox?includeRead=${includeRead ? "true" : "false"}`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load notifications.")
+  }
+
+  return ((await response.json()) as Array<Record<string, unknown>>).map(normalizeNotificationMessage)
+}
+
+export async function fetchNotificationById(auth: AuthState, id: string) {
+  const response = await fetch(`${apiBaseUrl}/api/notifications/inbox/${id}`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load this notification.")
+  }
+
+  return normalizeNotificationMessage((await response.json()) as Record<string, unknown>)
+}
+
+export async function markAllNotificationsRead(auth: AuthState) {
+  const response = await fetch(`${apiBaseUrl}/api/notifications/inbox/read-all`, {
+    method: "POST",
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to mark notifications as read.")
+  }
+}
+
+export async function fetchNotificationPreferences(auth: AuthState) {
+  const response = await fetch(`${apiBaseUrl}/api/notifications/preferences`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load notification preferences.")
+  }
+
+  return normalizeNotificationPreferences((await response.json()) as Record<string, unknown>)
+}
+
+export async function saveNotificationPreferences(auth: AuthState, preferences: NotificationPreferences) {
+  const response = await fetch(`${apiBaseUrl}/api/notifications/preferences`, {
+    method: "PUT",
+    headers: {
+      ...buildHeaders(auth),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(preferences),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to save notification preferences.")
+  }
+
+  return normalizeNotificationPreferences((await response.json()) as Record<string, unknown>)
+}
+
+export function buildNotificationStreamUrl(token: string) {
+  return `${apiBaseUrl}/api/notifications/stream?access_token=${encodeURIComponent(token)}`
+}
+
 export function normalizeEvent(event: EventApiResponse): SchoolEvent {
+  const normalizedImages = normalizeEventImages(event.images)
+  const legacyImageUrl = normalizeScalarValue(event.imageUrl)
   return {
     id: normalizeScalarValue(event.id),
     organizerId: normalizeScalarValue(event.organizerId),
@@ -280,6 +396,12 @@ export function normalizeEvent(event: EventApiResponse): SchoolEvent {
     startsAt: normalizeScalarValue(event.startsAtUtc),
     endsAt: normalizeScalarValue(event.endsAtUtc),
     location: normalizeScalarValue(event.location),
+    images:
+      normalizedImages.length > 0
+        ? normalizedImages
+        : legacyImageUrl
+          ? [{ id: "", url: legacyImageUrl, publicId: "", displayOrder: 0 }]
+          : [],
     capacity: normalizeOptionalNumber(event.capacity) ?? 0,
     status: normalizeEventStatus(event.status),
     createdAt: normalizeScalarValue(event.createdAtUtc),
@@ -344,6 +466,118 @@ function normalizeRegistration(
     startsAt: normalizeScalarValue(entry.startsAtUtc),
     endsAt: normalizeScalarValue(entry.endsAtUtc),
     location: normalizeScalarValue(entry.location),
+  }
+}
+
+function normalizeNotificationMessage(entry: Record<string, unknown>): NotificationMessage {
+  return {
+    id: normalizeScalarValue(entry.id),
+    jobId: normalizeScalarValue(entry.jobId) || undefined,
+    type: normalizeScalarValue(entry.type) as NotificationMessage["type"],
+    subject: normalizeScalarValue(entry.subject),
+    body: normalizeScalarValue(entry.body),
+    payload: isObjectRecord(entry.payload) ? entry.payload : {},
+    createdAt: normalizeScalarValue(entry.createdAtUtc),
+    readAt: normalizeScalarValue(entry.readAtUtc) || undefined,
+  }
+}
+
+async function buildEventImagePayload(auth: AuthState, images: EventImageInput[]) {
+  const filesToUpload = images
+    .filter((image) => image.file && !(image.publicId && image.url))
+    .map((image) => image.file)
+    .filter((file): file is File => Boolean(file))
+  const uploadedImages = filesToUpload.length > 0 ? await uploadEventImages(auth, filesToUpload) : []
+  let uploadedIndex = 0
+
+  return images.map((image) => {
+    if (image.publicId && image.url) {
+      return {
+        id: image.id,
+        publicId: image.publicId.trim(),
+        url: image.url.trim(),
+      }
+    }
+
+    if (image.file) {
+      const uploadedImage = uploadedImages[uploadedIndex++]
+      return {
+        publicId: uploadedImage.publicId,
+        url: uploadedImage.url,
+      }
+    }
+
+    return {
+      id: image.id,
+      publicId: (image.publicId || "").trim(),
+      url: image.url.trim(),
+    }
+  })
+}
+
+function normalizeEventImages(images: unknown): EventImage[] {
+  if (!Array.isArray(images)) {
+    return []
+  }
+
+  return images
+    .map((image) => normalizeEventImage(image))
+    .filter((image): image is EventImage => image !== null)
+    .sort((left, right) => left.displayOrder - right.displayOrder)
+}
+
+function normalizeEventImage(image: unknown): EventImage | null {
+  if (!isObjectRecord(image)) {
+    return null
+  }
+
+  return {
+    id: normalizeScalarValue(image.id),
+    url: normalizeScalarValue(image.url),
+    publicId: normalizeScalarValue(image.publicId),
+    displayOrder: normalizeOptionalNumber(image.displayOrder) ?? 0,
+  }
+}
+
+function normalizeUploadedEventImage(entry: Record<string, unknown>) {
+  const publicId = normalizeScalarValue(entry.publicId)
+  const url = normalizeScalarValue(entry.url)
+  if (!publicId || !url) {
+    throw new ApiError(500, "The event image upload response was invalid.")
+  }
+
+  return { publicId, url }
+}
+
+function toEventInput(event: SchoolEvent, status: EventStatus): EventInput {
+  return {
+    title: event.title,
+    description: event.description,
+    category: event.category,
+    startsAt: event.startsAt,
+    endsAt: event.endsAt,
+    location: event.location,
+    capacity: event.capacity,
+    status,
+    images: event.images.map((image) => ({
+      id: image.id,
+      url: image.url,
+      publicId: image.publicId,
+    })),
+  }
+}
+
+function normalizeNotificationPreferences(entry: Record<string, unknown>): NotificationPreferences {
+  return {
+    emailEnabled: Boolean(entry.emailEnabled),
+    pushEnabled: Boolean(entry.pushEnabled),
+    roleChangeNotifications: Boolean(entry.roleChangeNotifications),
+    reminderHoursBefore: Array.isArray(entry.reminderHoursBefore)
+      ? entry.reminderHoursBefore.map(Number).filter(Number.isFinite)
+      : [24, 2],
+    organizerStatsFrequency:
+      normalizeScalarValue(entry.organizerStatsFrequency) as NotificationPreferences["organizerStatsFrequency"],
+    lastStatsSentAtUtc: normalizeScalarValue(entry.lastStatsSentAtUtc),
   }
 }
 
@@ -414,4 +648,8 @@ function normalizeScalarValue(value: unknown) {
     return firstString ?? ""
   }
   return typeof value === "string" ? value : ""
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
