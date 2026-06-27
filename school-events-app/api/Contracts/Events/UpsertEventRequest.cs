@@ -10,8 +10,6 @@ public sealed class UpsertEventRequest : IValidatableObject
     [MaxLength(200)]
     public string Title { get; set; } = string.Empty;
 
-    [Required]
-    [MinLength(2)]
     [MaxLength(4000)]
     public string Description { get; set; } = string.Empty;
 

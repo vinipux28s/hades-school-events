@@ -40,29 +40,31 @@ export function StudentEventDetail({
   return (
     <Card className="overflow-hidden">
       <EventImageGallery images={event.images} alt={event.title} />
-      {(onOpenDedicatedPage || onClose) && (
-        <div className="flex flex-col items-end gap-2 border-b bg-card/80 p-4">
-          {onOpenDedicatedPage && (
-            <Button variant="outline" size="sm" onClick={onOpenDedicatedPage}>
-              <ArrowUpRight data-icon="inline-start" />
-              Open page
-            </Button>
-          )}
-          {onClose && (
-            <Button variant="outline" size="sm" onClick={onClose} aria-label="Close event preview">
-              <X data-icon="inline-start" className="size-4" />
-              Close preview
-            </Button>
-          )}
-        </div>
-      )}
       <CardHeader>
-        <div className="flex flex-col gap-1">
-          <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">{event.category}</span>
-          <h3 className="text-lg font-semibold tracking-tight text-pretty">{event.title}</h3>
-          <p className="max-w-2xl text-sm text-muted-foreground text-pretty">
-            {event.description || "No description provided."}
-          </p>
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">{event.category}</span>
+            <h3 className="text-lg font-semibold tracking-tight text-pretty">{event.title}</h3>
+            <p className="max-w-2xl text-sm text-muted-foreground text-pretty">
+              {event.description || "No description provided."}
+            </p>
+          </div>
+          {(onOpenDedicatedPage || onClose) && (
+            <div className="flex shrink-0 flex-col items-end gap-2">
+              {onOpenDedicatedPage && (
+                <Button variant="outline" size="sm" onClick={onOpenDedicatedPage}>
+                  <ArrowUpRight data-icon="inline-start" />
+                  Open page
+                </Button>
+              )}
+              {onClose && (
+                <Button variant="outline" size="sm" onClick={onClose} aria-label="Close event preview">
+                  <X data-icon="inline-start" className="size-4" />
+                  Close preview
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
