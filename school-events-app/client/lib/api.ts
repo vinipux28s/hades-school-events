@@ -85,6 +85,21 @@ export async function uploadEventImages(auth: AuthState, files: File[]) {
   return uploadedImages
 }
 
+export async function releaseEventImages(auth: AuthState, publicIds: string[]) {
+  const response = await fetch(`${apiBaseUrl}/api/events/images/release`, {
+    method: "POST",
+    headers: {
+      ...buildHeaders(auth),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ publicIds }),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to release unused event images.")
+  }
+}
+
 export async function upsertEvent(auth: AuthState, input: EventInput, eventId?: string) {
   const images = await buildEventImagePayload(auth, input.images)
 
@@ -469,12 +484,21 @@ function normalizeNotificationMessage(entry: Record<string, unknown>): Notificat
 
 async function buildEventImagePayload(auth: AuthState, images: EventImageInput[]) {
   const filesToUpload = images
+    .filter((image) => image.file && !(image.publicId && image.url))
     .map((image) => image.file)
     .filter((file): file is File => Boolean(file))
   const uploadedImages = filesToUpload.length > 0 ? await uploadEventImages(auth, filesToUpload) : []
   let uploadedIndex = 0
 
   return images.map((image) => {
+    if (image.publicId && image.url) {
+      return {
+        id: image.id,
+        publicId: image.publicId.trim(),
+        url: image.url.trim(),
+      }
+    }
+
     if (image.file) {
       const uploadedImage = uploadedImages[uploadedIndex++]
       return {

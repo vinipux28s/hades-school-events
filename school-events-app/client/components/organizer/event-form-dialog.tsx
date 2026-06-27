@@ -1,8 +1,9 @@
 "use client"
 
-import { ArrowLeft, ArrowRight, ImagePlus, Trash2 } from "lucide-react"
+import { ArrowLeft, ArrowRight, ImagePlus, Loader2, RefreshCw, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import { releaseEventImages, uploadEventImages } from "@/lib/api"
 import { ApiError, useStore } from "@/lib/store"
 import type { EventImageInput, EventInput, SchoolEvent } from "@/lib/types"
 import {
@@ -29,7 +30,10 @@ interface Props {
 
 interface EditableEventImage extends EventImageInput {
   key: string
-  isObjectUrl?: boolean
+  previewUrl?: string
+  isPreviewObjectUrl?: boolean
+  uploadState: "uploaded" | "uploading" | "error"
+  uploadError?: string
 }
 
 const maxEventImages = 10
@@ -42,10 +46,12 @@ function defaultStart() {
 }
 
 export function EventFormDialog({ open, onOpenChange, event }: Props) {
-  const { createEvent, updateEvent } = useStore()
+  const { auth, createEvent, updateEvent } = useStore()
   const isEdit = Boolean(event)
   const imageInputId = "ev-images"
   const imagesRef = useRef<EditableEventImage[]>([])
+  const initialPublicIdsRef = useRef<Set<string>>(new Set())
+  const releasedPublicIdsRef = useRef<Set<string>>(new Set())
 
   const [title, setTitle] = useState(event?.title ?? "")
   const [description, setDescription] = useState(event?.description ?? "")
@@ -58,6 +64,8 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
   const [capacity, setCapacity] = useState(String(event?.capacity ?? 30))
   const [images, setImages] = useState<EditableEventImage[]>(() => buildInitialImages(event))
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const hasPendingUploads = images.some((image) => image.uploadState === "uploading")
+  const hasUploadErrors = images.some((image) => image.uploadState === "error")
 
   useEffect(() => {
     imagesRef.current = images
@@ -65,7 +73,9 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
 
   useEffect(() => {
     return () => {
-      revokeObjectUrls(imagesRef.current)
+      const currentImages = imagesRef.current
+      revokeObjectUrls(currentImages)
+      void releaseTransientUploads(currentImages)
     }
   }, [])
 
@@ -74,8 +84,14 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
       return
     }
 
+    const currentImages = imagesRef.current
+    revokeObjectUrls(currentImages)
+    void releaseTransientUploads(currentImages)
+
     const nextStart = event?.startsAt ?? defaultStart()
     const nextEnd = event?.endsAt ?? new Date(new Date(nextStart).getTime() + 2 * 3600_000).toISOString()
+    initialPublicIdsRef.current = new Set((event?.images ?? []).map((image) => image.publicId).filter(Boolean))
+    releasedPublicIdsRef.current.clear()
 
     setTitle(event?.title ?? "")
     setDescription(event?.description ?? "")
@@ -84,14 +100,22 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
     setEndsAt(nextEnd)
     setLocation(event?.location ?? "")
     setCapacity(String(event?.capacity ?? 30))
-    setImages((current) => {
-      revokeObjectUrls(current)
-      return buildInitialImages(event)
-    })
+    setImages(buildInitialImages(event))
   }, [event, open])
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+
+    if (hasPendingUploads) {
+      toast.error("Wait for the image uploads to finish before saving.")
+      return
+    }
+
+    if (hasUploadErrors) {
+      toast.error("Resolve the failed image uploads before saving the event.")
+      return
+    }
+
     setIsSubmitting(true)
 
     const input: EventInput = {
@@ -119,6 +143,7 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
         await createEvent(input)
         toast.success("Draft event created.")
       }
+      initialPublicIdsRef.current = new Set(images.map((image) => image.publicId).filter(Boolean) as string[])
       onOpenChange(false)
     } catch (err) {
       if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
@@ -146,12 +171,15 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
 
     const newImages = selectedFiles.slice(0, remainingSlots).map((file) => ({
       key: crypto.randomUUID(),
-      url: URL.createObjectURL(file),
+      url: "",
+      previewUrl: URL.createObjectURL(file),
       file,
-      isObjectUrl: true,
+      isPreviewObjectUrl: true,
+      uploadState: "uploading" as const,
     }))
 
     setImages((current) => [...current, ...newImages])
+    void uploadSelectedImages(newImages)
   }
 
   const moveImage = (key: string, direction: -1 | 1) => {
@@ -170,14 +198,126 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
   }
 
   const removeImage = (key: string) => {
-    setImages((current) => {
-      const imageToRemove = current.find((image) => image.key === key)
-      if (imageToRemove?.isObjectUrl) {
-        URL.revokeObjectURL(imageToRemove.url)
-      }
+    const imageToRemove = imagesRef.current.find((image) => image.key === key)
+    if (imageToRemove?.isPreviewObjectUrl && imageToRemove.previewUrl) {
+      URL.revokeObjectURL(imageToRemove.previewUrl)
+    }
 
-      return current.filter((image) => image.key !== key)
-    })
+    if (imageToRemove?.publicId && !initialPublicIdsRef.current.has(imageToRemove.publicId)) {
+      void releaseUploadedPublicIds([imageToRemove.publicId])
+    }
+
+    setImages((current) => current.filter((image) => image.key !== key))
+  }
+
+  const retryImageUpload = (key: string) => {
+    const imageToRetry = imagesRef.current.find((image) => image.key === key && image.file)
+    if (!imageToRetry) {
+      return
+    }
+
+    setImages((current) =>
+      current.map((image) =>
+        image.key === key
+          ? {
+              ...image,
+              uploadState: "uploading",
+              uploadError: undefined,
+            }
+          : image,
+      ),
+    )
+
+    void uploadSelectedImages([
+      {
+        ...imageToRetry,
+        uploadState: "uploading",
+        uploadError: undefined,
+      },
+    ])
+  }
+
+  const uploadSelectedImages = async (pendingImages: EditableEventImage[]) => {
+    try {
+      const uploadedImages = await uploadEventImages(
+        auth,
+        pendingImages.map((image) => image.file).filter((file): file is File => Boolean(file)),
+      )
+      const orphanedPublicIds: string[] = []
+
+      setImages((current) => {
+        const currentKeys = new Set(current.map((image) => image.key))
+        const uploadsByKey = new Map(pendingImages.map((image, index) => [image.key, uploadedImages[index]]))
+
+        pendingImages.forEach((image, index) => {
+          if (!currentKeys.has(image.key)) {
+            orphanedPublicIds.push(uploadedImages[index].publicId)
+          }
+        })
+
+        return current.map((image) => {
+          const uploadedImage = uploadsByKey.get(image.key)
+          if (!uploadedImage) {
+            return image
+          }
+
+          return {
+            ...image,
+            url: uploadedImage.url,
+            publicId: uploadedImage.publicId,
+            file: null,
+            uploadState: "uploaded",
+            uploadError: undefined,
+          }
+        })
+      })
+
+      if (orphanedPublicIds.length > 0) {
+        void releaseUploadedPublicIds(orphanedPublicIds)
+      }
+    } catch (error) {
+      const message = error instanceof ApiError ? `${error.status} - ${error.message}` : "Could not upload the selected images."
+      const pendingKeys = new Set(pendingImages.map((image) => image.key))
+
+      setImages((current) =>
+        current.map((image) =>
+          pendingKeys.has(image.key)
+            ? {
+                ...image,
+                uploadState: "error",
+                uploadError: error instanceof ApiError ? error.message : "Upload failed.",
+              }
+            : image,
+        ),
+      )
+      toast.error(message)
+    }
+  }
+
+  const releaseUploadedPublicIds = async (publicIds: string[]) => {
+    const nextPublicIds = publicIds.filter(
+      (publicId) => publicId && !initialPublicIdsRef.current.has(publicId) && !releasedPublicIdsRef.current.has(publicId),
+    )
+
+    if (nextPublicIds.length === 0) {
+      return
+    }
+
+    nextPublicIds.forEach((publicId) => releasedPublicIdsRef.current.add(publicId))
+
+    try {
+      await releaseEventImages(auth, nextPublicIds)
+    } catch {
+      nextPublicIds.forEach((publicId) => releasedPublicIdsRef.current.delete(publicId))
+    }
+  }
+
+  const releaseTransientUploads = async (imagesToRelease: EditableEventImage[]) => {
+    await releaseUploadedPublicIds(
+      imagesToRelease
+        .map((image) => image.publicId)
+        .filter((publicId): publicId is string => Boolean(publicId && !initialPublicIdsRef.current.has(publicId))),
+    )
   }
 
   return (
@@ -195,7 +335,7 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
             <Field>
               <FieldLabel htmlFor={imageInputId}>Event pictures</FieldLabel>
               <EventImageGallery
-                images={images.map((image) => ({ url: image.url }))}
+                images={images.map((image) => ({ url: image.previewUrl ?? image.url }))}
                 alt={title || "Event picture preview"}
               />
               <Input
@@ -221,18 +361,38 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
                   Add pictures
                 </Button>
                 <span className="text-xs text-muted-foreground">{images.length} / {maxEventImages} attached</span>
+                {hasPendingUploads && (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    Uploading in the background
+                  </span>
+                )}
               </div>
               {images.length > 0 && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {images.map((image, index) => (
                     <div key={image.key} className="rounded-xl border bg-card/60 p-3">
                       <EventImage
-                        src={image.url}
+                        src={image.previewUrl ?? image.url}
                         alt={`${title || "Event image"} ${index + 1}`}
                         className="aspect-[16/10] w-full rounded-lg"
                       />
                       <div className="mt-3 flex items-center justify-between gap-2">
                         <span className="font-mono text-xs text-muted-foreground">#{index + 1}</span>
+                        {image.uploadState === "uploading" && (
+                          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <Loader2 className="size-3.5 animate-spin" />
+                            Uploading...
+                          </span>
+                        )}
+                        {image.uploadState === "uploaded" && !image.id && (
+                          <span className="text-xs text-success">Uploaded</span>
+                        )}
+                        {image.uploadState === "error" && (
+                          <span className="max-w-36 truncate text-xs text-destructive" title={image.uploadError}>
+                            {image.uploadError || "Upload failed"}
+                          </span>
+                        )}
                         <div className="flex items-center gap-2">
                           <Button
                             type="button"
@@ -254,6 +414,17 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
                           >
                             <ArrowRight className="size-4" />
                           </Button>
+                          {image.uploadState === "error" && image.file && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="size-8"
+                              onClick={() => retryImageUpload(image.key)}
+                            >
+                              <RefreshCw className="size-4" />
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             variant="outline"
@@ -269,7 +440,9 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
                   ))}
                 </div>
               )}
-              <FieldDescription>Attach up to 10 JPEG, PNG, or WebP images. The first image is used as the cover.</FieldDescription>
+              <FieldDescription>
+                Attach up to 10 JPEG, PNG, or WebP images. Uploads start immediately, and the first image is used as the cover.
+              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="ev-title">Title</FieldLabel>
@@ -353,8 +526,8 @@ export function EventFormDialog({ open, onOpenChange, event }: Props) {
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button type="submit" form="event-form" disabled={isSubmitting}>
-            {isSubmitting ? "Saving..." : isEdit ? "Save changes" : "Create draft"}
+          <Button type="submit" form="event-form" disabled={isSubmitting || hasPendingUploads || hasUploadErrors}>
+            {isSubmitting ? "Saving..." : hasPendingUploads ? "Uploading images..." : isEdit ? "Save changes" : "Create draft"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -368,13 +541,14 @@ function buildInitialImages(event?: SchoolEvent): EditableEventImage[] {
     id: image.id,
     publicId: image.publicId,
     url: image.url,
+    uploadState: "uploaded",
   }))
 }
 
 function revokeObjectUrls(images: EditableEventImage[]) {
   images.forEach((image) => {
-    if (image.isObjectUrl) {
-      URL.revokeObjectURL(image.url)
+    if (image.isPreviewObjectUrl && image.previewUrl) {
+      URL.revokeObjectURL(image.previewUrl)
     }
   })
 }

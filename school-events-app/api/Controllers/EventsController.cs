@@ -170,11 +170,16 @@ public sealed class EventsController(
                 {
                     return BadRequest(validationProblem);
                 }
+            }
 
+            var uploadTasks = files.Select(async file =>
+            {
                 await using var stream = file.OpenReadStream();
                 var uploadedImage = await _eventImageStorage.UploadAsync(stream, file.FileName, file.ContentType, cancellationToken);
-                uploadedImages.Add(new UploadedEventImageResponse(uploadedImage.PublicId, uploadedImage.Url));
-            }
+                return new UploadedEventImageResponse(uploadedImage.PublicId, uploadedImage.Url);
+            });
+
+            uploadedImages.AddRange(await Task.WhenAll(uploadTasks));
         }
         catch (InvalidOperationException exception)
         {
@@ -183,6 +188,61 @@ public sealed class EventsController(
         }
 
         return StatusCode(StatusCodes.Status201Created, uploadedImages);
+    }
+
+    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [HttpPost("images/release")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ReleaseUploadedEventImages(
+        [FromBody] ReleaseEventImagesRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetAuthenticatedUserId();
+        var currentRole = await _userRoleCache.GetRoleAsync(userId, cancellationToken);
+        if (!CanManageEvents(currentRole))
+        {
+            return Forbid();
+        }
+
+        var publicIds = request.PublicIds
+            .Where(publicId => !string.IsNullOrWhiteSpace(publicId))
+            .Select(publicId => publicId.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (publicIds.Count == 0)
+        {
+            return NoContent();
+        }
+
+        if (publicIds.Count > MaxImagesPerEvent)
+        {
+            return BadRequest(CreateValidationProblemDetails(nameof(ReleaseEventImagesRequest.PublicIds), $"You can release up to {MaxImagesPerEvent} images at once."));
+        }
+
+        var attachedPublicIds = await _dbContext.EventImages
+            .AsNoTracking()
+            .Where(eventImage => publicIds.Contains(eventImage.PublicId))
+            .Select(eventImage => eventImage.PublicId)
+            .ToListAsync(cancellationToken);
+
+        var attachedPublicIdSet = attachedPublicIds.ToHashSet(StringComparer.Ordinal);
+        foreach (var publicId in publicIds.Where(publicId => !attachedPublicIdSet.Contains(publicId)))
+        {
+            try
+            {
+                await _eventImageStorage.DeleteAsync(publicId, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception, "Failed to release uploaded event image {PublicId}.", publicId);
+            }
+        }
+
+        return NoContent();
     }
 
     [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
