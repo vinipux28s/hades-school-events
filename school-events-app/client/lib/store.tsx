@@ -122,10 +122,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const recentLocalBookingIdsRef = useRef<Set<string>>(new Set())
 
   const navigate = useCallback((nextRoute: string) => {
-    if (typeof window !== "undefined" && `${window.location.pathname}${window.location.search}` !== nextRoute) {
-      window.history.pushState({}, "", nextRoute)
+    const normalizedRoute = normalizeAppRoute(nextRoute)
+    if (typeof window !== "undefined" && `${window.location.pathname}${window.location.search}` !== normalizedRoute) {
+      window.history.pushState({}, "", normalizedRoute)
     }
-    startTransition(() => setRoute(nextRoute || "/"))
+    startTransition(() => setRoute(normalizedRoute || "/"))
   }, [])
 
   const applyAuthenticatedState = useCallback((nextAuth: AuthState) => {
@@ -258,7 +259,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   )
 
   useEffect(() => {
-    setRoute(`${window.location.pathname}${window.location.search}`)
+    setRoute(normalizeAppRoute(`${window.location.pathname}${window.location.search}`))
     const stored = readStoredAuth()
     setAuth(stored)
     const storedUser = userFromAuth(stored)
@@ -267,7 +268,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       users: storedUser ? upsertUser(current.users, storedUser) : current.users,
     }))
 
-    const onPopState = () => setRoute(`${window.location.pathname}${window.location.search}`)
+    const onPopState = () => setRoute(normalizeAppRoute(`${window.location.pathname}${window.location.search}`))
     window.addEventListener("popstate", onPopState)
     setReady(true)
     return () => window.removeEventListener("popstate", onPopState)
@@ -836,6 +837,23 @@ export function waitlistPosition(state: DBState, registration: Registration): nu
 
 function resolvePostAuthRoute(role?: string | null) {
   return role === "Student" ? "/dashboard/browse" : "/dashboard/manage"
+}
+
+function normalizeAppRoute(route: string) {
+  if (!route) {
+    return "/"
+  }
+
+  const [pathname, search = ""] = route.split("?")
+  if (!pathname || pathname === "/") {
+    return search ? `/?${search}` : "/"
+  }
+
+  if (pathname.endsWith("/") || pathname.includes(".")) {
+    return search ? `${pathname}?${search}` : pathname
+  }
+
+  return search ? `${pathname}/?${search}` : `${pathname}/`
 }
 
 function upsertUser(users: User[], user: User) {
