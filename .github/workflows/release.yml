@@ -142,25 +142,40 @@ jobs:
 
       - name: Ad-Hoc Sign Android APKs for Sideloading
         run: |
+          set -euo pipefail
+
           # 1. Generate an ad-hoc throwaway signing keystore identity
           keytool -genkey -v -keystore test.keystore -alias hadeskey -keyalg RSA -keysize 2048 -validity 10000 -storepass androidpass -keypass androidpass -dname "CN=Hades, O=HadesDev, C=US"
-          
-          # 2. Use 'find' to robustly locate all APK files across any nested directories
-          find school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/ -name "*.apk" | while read -r apk; do
-            echo "Signing binary target: $apk"
-            
-            # Sign the current file
-            jarsigner -verbose -keystore test.keystore -storepass androidpass -keypass androidpass "$apk" hadeskey
-            
-            # Rename the file from -unsigned.apk to -signed.apk
-            new_name="${apk/-unsigned.apk/-signed.apk}"
-            mv "$apk" "$new_name"
-            echo "Successfully generated signed package: $new_name"
-          done
+
+          # 2. Find the arm64-v8a release APK, align it, then sign it with V2/V3 enabled.
+          APK_DIR="school-events-app/client/src-tauri/gen/android/app/build/outputs/apk"
+          UNSIGNED_APK="$(find "$APK_DIR" -type f -name 'app-arm64-v8a-release*.apk' | grep -v -- '-signed\.apk$' | grep -v -- '-aligned\.apk$' | head -n 1)"
+          if [ -z "$UNSIGNED_APK" ]; then
+            echo "No arm64-v8a release APK found under $APK_DIR"
+            exit 1
+          fi
+
+          ALIGNED_APK="${UNSIGNED_APK%.apk}-aligned.apk"
+          SIGNED_APK="${UNSIGNED_APK%.apk}-signed.apk"
+          ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          BUILD_TOOLS_DIR="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -n 1)"
+
+          "$BUILD_TOOLS_DIR/zipalign" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --v1-signing-enabled false \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --ks test.keystore \
+            --ks-pass pass:androidpass \
+            --key-pass pass:androidpass \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+
+          echo "Successfully generated signed package: $SIGNED_APK"
 
       - name: Upload Android Binaries to Existing Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.create-release.outputs.tag }}
           files: |
-            school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+            school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/**/*-signed.apk

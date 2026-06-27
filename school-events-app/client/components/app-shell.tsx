@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { toast } from "sonner"
 import {
   Bell,
@@ -7,11 +8,13 @@ import {
   GraduationCap,
   LayoutGrid,
   LogOut,
+  Menu,
   RefreshCw,
   Radio,
   Shield,
   Ticket,
   User as UserIcon,
+  X,
 } from "lucide-react"
 import { useStore } from "@/lib/store"
 import { Button } from "@/components/ui/button"
@@ -25,11 +28,13 @@ import { OrganizerEventPage } from "@/components/organizer/organizer-event-page"
 import { ActivityCenter } from "@/components/notifications/activity-center"
 import { NotificationDetailPage } from "@/components/notifications/notification-detail"
 import { ProfilePanel } from "@/components/profile-panel"
+import { Dialog, DialogContent } from "@/components/ui/dialog"
 
 type View = "events" | "registrations" | "manage" | "activity" | "profile"
 
 export function AppShell() {
   const { currentUser, logout, state, refreshEvents, route, navigate, notificationStatus } = useStore()
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const isOrganizer = currentUser?.role === "organizer" || currentUser?.role === "superadmin"
   const view = resolveView(route, isOrganizer)
 
@@ -57,107 +62,266 @@ export function AppShell() {
     toast.success("Live event data refreshed.")
   }
 
+  const handleNavigate = (nextRoute: string) => {
+    setMobileNavOpen(false)
+    navigate(nextRoute)
+  }
+
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-30 border-b bg-card/80 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <CalendarDays className="size-4" />
+    <div className="min-h-screen bg-background">
+      <div className="mx-auto flex min-h-screen w-full max-w-[1680px] flex-col lg:flex-row">
+        <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:flex-col lg:border-r lg:bg-card/70 lg:backdrop-blur">
+          <div className="flex items-center gap-3 px-6 py-6">
+            <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+              <CalendarDays className="size-5" />
             </div>
-            <div className="leading-tight">
-              <p className="text-sm font-semibold tracking-tight">Hades</p>
-              <p className="text-xs text-muted-foreground">Notification Center</p>
+            <div className="min-w-0">
+              <p className="text-base font-semibold tracking-tight">Hades</p>
+              <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Notification Center</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="px-4">
+            <nav className="flex flex-col gap-1">
+              {nav.map((item) => {
+                const Icon = item.icon
+                const active = view === item.id
+                const showCount = item.id === "activity" && unreadNotificationCount > 0
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigate(viewToRoute(item.id))}
+                    className={cn(
+                      "flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-medium transition-colors",
+                      active
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {showCount && (
+                      <span className={cn(
+                        "flex size-5 items-center justify-center rounded-full text-[0.65rem] font-mono",
+                        active ? "bg-primary-foreground/15 text-primary-foreground" : "bg-info text-info-foreground",
+                      )}>
+                        {unreadNotificationCount}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </nav>
+          </div>
+
+          <div className="mt-auto flex flex-col gap-3 border-t px-6 py-5">
             {currentUser && (
-              <Badge
-                variant="outline"
-                className="hidden gap-1.5 font-mono text-[0.7rem] uppercase tracking-wide sm:inline-flex"
-              >
-                {isOrganizer ? <Shield className="size-3" /> : <GraduationCap className="size-3" />}
-                {currentUser.role}
-              </Badge>
+              <>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{currentUser.name}</p>
+                  <p className="truncate font-mono text-xs text-muted-foreground">{currentUser.email}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    variant="outline"
+                    className="gap-1.5 font-mono text-[0.7rem] uppercase tracking-wide"
+                  >
+                    {isOrganizer ? <Shield className="size-3" /> : <GraduationCap className="size-3" />}
+                    {currentUser.role}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className="gap-1.5 font-mono text-[0.7rem] uppercase tracking-wide"
+                  >
+                    <Radio className={notificationStatus === "connected" ? "size-3 text-success" : "size-3 text-warning"} />
+                    {notificationStatus}
+                  </Badge>
+                </div>
+              </>
             )}
-            {currentUser && (
-              <Badge
-                variant="outline"
-                className="hidden gap-1.5 font-mono text-[0.7rem] uppercase tracking-wide md:inline-flex"
-              >
-                <Radio className={notificationStatus === "connected" ? "size-3 text-success" : "size-3 text-warning"} />
-                {notificationStatus}
-              </Badge>
-            )}
-            {currentUser && (
-              <div className="hidden max-w-48 text-right leading-tight sm:block">
-                <p className="truncate text-sm font-medium">{currentUser.name}</p>
-                <p className="truncate text-xs font-mono text-muted-foreground">{currentUser.email}</p>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" className="flex-1" onClick={() => void handleRefresh()}>
+                <RefreshCw data-icon="inline-start" />
+                Refresh
+              </Button>
+              {currentUser ? (
+                <Button variant="outline" size="sm" className="flex-1" onClick={logout}>
+                  <LogOut data-icon="inline-start" />
+                  Sign out
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" className="flex-1" onClick={() => handleNavigate("/login")}>
+                  Sign in
+                </Button>
+              )}
+            </div>
+          </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 border-b bg-card/85 backdrop-blur lg:hidden">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
+              <div className="flex min-w-0 items-center gap-3">
+                <Button variant="ghost" size="icon" onClick={() => setMobileNavOpen(true)}>
+                  <Menu className="size-5" />
+                  <span className="sr-only">Open navigation</span>
+                </Button>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold tracking-tight">Hades</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {nav.find((item) => item.id === view)?.label ?? "Dashboard"}
+                  </p>
+                </div>
               </div>
-            )}
-            <Button variant="ghost" size="icon" onClick={() => void handleRefresh()} title="Refresh live data">
-              <RefreshCw />
-              <span className="sr-only">Refresh live data</span>
-            </Button>
-            {currentUser ? (
-              <Button variant="outline" size="sm" onClick={logout}>
-                <LogOut data-icon="inline-start" />
-                Sign out
-              </Button>
-            ) : (
-              <Button variant="outline" size="sm" onClick={() => navigate("/login")}>
-                Sign in
-              </Button>
-            )}
-          </div>
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="icon" onClick={() => void handleRefresh()} title="Refresh live data">
+                  <RefreshCw className="size-4" />
+                  <span className="sr-only">Refresh live data</span>
+                </Button>
+                {currentUser ? (
+                  <Badge variant="outline" className="gap-1.5 font-mono text-[0.65rem] uppercase tracking-wide">
+                    <Radio className={notificationStatus === "connected" ? "size-3 text-success" : "size-3 text-warning"} />
+                    {unreadNotificationCount}
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
+
+            <nav className="hidden px-4 pb-3 sm:block sm:px-6 lg:hidden">
+              <div className="flex items-center gap-2">
+                {nav.map((item) => {
+                  const Icon = item.icon
+                  const active = view === item.id
+                  const showCount = item.id === "activity" && unreadNotificationCount > 0
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleNavigate(viewToRoute(item.id))}
+                      className={cn(
+                        "flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors",
+                        active
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="size-3.5" />
+                      {item.label}
+                      {showCount && (
+                        <span className={cn(
+                          "flex size-4 items-center justify-center rounded-full text-[0.6rem] font-mono",
+                          active ? "bg-primary-foreground/15 text-primary-foreground" : "bg-info text-info-foreground",
+                        )}>
+                          {unreadNotificationCount}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </nav>
+          </header>
+
+          <main className="flex-1 px-4 py-5 sm:px-6 md:px-8 lg:px-10 lg:py-8">
+            <div className="mx-auto w-full max-w-[1320px]">
+              {view === "events" && (route.startsWith("/dashboard/browse/event") ? <StudentEventPage /> : <StudentCatalog />)}
+              {view === "registrations" && <MyRegistrations />}
+              {view === "manage" &&
+                (route.startsWith("/dashboard/manage/event") ? <OrganizerEventPage /> : <OrganizerEvents />)}
+              {view === "activity" &&
+                (route.startsWith("/dashboard/activity/notification") ? (
+                  <NotificationDetailPage />
+                ) : (
+                  <ActivityCenter />
+                ))}
+              {view === "profile" && <ProfilePanel />}
+            </div>
+          </main>
         </div>
+      </div>
 
-        <nav className="mx-auto w-full max-w-6xl overflow-x-auto px-2">
-          <div className="flex items-center gap-1">
-            {nav.map((item) => {
-              const Icon = item.icon
-              const active = view === item.id
-              const showCount = item.id === "activity" && unreadNotificationCount > 0
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigate(viewToRoute(item.id))}
-                  className={cn(
-                    "relative flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-sm font-medium transition-colors",
-                    active
-                      ? "border-primary text-foreground"
-                      : "border-transparent text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <Icon className="size-4" />
-                  {item.label}
-                  {showCount && (
-                    <span className="flex size-5 items-center justify-center rounded-full bg-info text-[0.65rem] font-mono text-info-foreground">
-                      {unreadNotificationCount}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
+      <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <DialogContent
+          showCloseButton={false}
+          className="left-0 top-0 h-screen w-[min(22rem,88vw)] max-w-none translate-x-0 translate-y-0 rounded-none border-r border-border bg-card p-0 data-open:slide-in-from-left-2 data-closed:slide-out-to-left-2 lg:hidden"
+        >
+          <div className="flex h-full flex-col">
+            <div className="flex items-center justify-between border-b px-5 py-4">
+              <div className="flex items-center gap-3">
+                <div className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                  <CalendarDays className="size-4" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold tracking-tight">Hades</p>
+                  <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Dashboard</p>
+                </div>
+              </div>
+              <Button variant="ghost" size="icon" onClick={() => setMobileNavOpen(false)}>
+                <X className="size-4" />
+                <span className="sr-only">Close navigation</span>
+              </Button>
+            </div>
+
+            <div className="flex flex-col gap-2 px-4 py-4">
+              {nav.map((item) => {
+                const Icon = item.icon
+                const active = view === item.id
+                const showCount = item.id === "activity" && unreadNotificationCount > 0
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigate(viewToRoute(item.id))}
+                    className={cn(
+                      "flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-medium transition-colors",
+                      active
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {showCount && (
+                      <span className={cn(
+                        "flex size-5 items-center justify-center rounded-full text-[0.65rem] font-mono",
+                        active ? "bg-primary-foreground/15 text-primary-foreground" : "bg-info text-info-foreground",
+                      )}>
+                        {unreadNotificationCount}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="mt-auto border-t px-5 py-4">
+              {currentUser ? (
+                <div className="space-y-4">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{currentUser.name}</p>
+                    <p className="truncate font-mono text-xs text-muted-foreground">{currentUser.email}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline" className="gap-1.5 font-mono text-[0.65rem] uppercase tracking-wide">
+                      {isOrganizer ? <Shield className="size-3" /> : <GraduationCap className="size-3" />}
+                      {currentUser.role}
+                    </Badge>
+                  </div>
+                  <Button variant="outline" className="w-full" onClick={logout}>
+                    <LogOut data-icon="inline-start" />
+                    Sign out
+                  </Button>
+                </div>
+              ) : (
+                <Button variant="outline" className="w-full" onClick={() => handleNavigate("/login")}>
+                  Sign in
+                </Button>
+              )}
+            </div>
           </div>
-        </nav>
-      </header>
-
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
-        {view === "events" && (route.startsWith("/dashboard/browse/event") ? <StudentEventPage /> : <StudentCatalog />)}
-        {view === "registrations" && <MyRegistrations />}
-        {view === "manage" &&
-          (route.startsWith("/dashboard/manage/event") ? <OrganizerEventPage /> : <OrganizerEvents />)}
-        {view === "activity" &&
-          (route.startsWith("/dashboard/activity/notification") ? (
-            <NotificationDetailPage />
-          ) : (
-            <ActivityCenter />
-          ))}
-        {view === "profile" && <ProfilePanel />}
-      </main>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

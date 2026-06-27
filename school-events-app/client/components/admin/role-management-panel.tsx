@@ -113,68 +113,117 @@ export function RoleManagementPanel() {
             </EmptyHeader>
           </Empty>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>User</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Current role</TableHead>
-                <TableHead className="w-44">Assign role</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
+          <div className="rounded-xl border bg-card/40">
+            <div className="hidden max-h-[28rem] overflow-x-auto overflow-y-auto app-scrollbar md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>User</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead>Current role</TableHead>
+                    <TableHead className="w-44">Assign role</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {results.map((user) => {
+                    const isSelf = user.id === currentUser.id
+                    const isSuperAdmin = user.role === "superadmin"
+                    const isLocked = isSelf || isSuperAdmin || savingId === user.id
+
+                    return (
+                      <TableRow key={user.id}>
+                        <TableCell className="font-medium">{user.name}</TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">{user.email}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="font-mono text-[0.7rem] uppercase tracking-wide">
+                            {user.role}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {isSuperAdmin ? (
+                            <span className="text-xs text-muted-foreground">Protected</span>
+                          ) : isSelf ? (
+                            <span className="text-xs text-muted-foreground">Current account</span>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <Select
+                                value={user.role}
+                                onValueChange={(value) => {
+                                  if (value === user.role) return
+                                  void handleRoleChange(user, value as Role)
+                                }}
+                              >
+                                <SelectTrigger size="sm" className="w-full">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent align="end">
+                                  {roleOptions.map((role) => (
+                                    <SelectItem key={role} value={role} disabled={isLocked}>
+                                      {role}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                              {savingId === user.id && (
+                                <Button variant="ghost" size="sm" disabled>
+                                  Saving...
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+            <div className="flex flex-col gap-3 p-3 md:hidden">
               {results.map((user) => {
                 const isSelf = user.id === currentUser.id
                 const isSuperAdmin = user.role === "superadmin"
                 const isLocked = isSelf || isSuperAdmin || savingId === user.id
 
                 return (
-                  <TableRow key={user.id}>
-                    <TableCell className="font-medium">{user.name}</TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">{user.email}</TableCell>
-                    <TableCell>
+                  <div key={user.id} className="rounded-lg border bg-background/60 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="break-words font-medium">{user.name}</p>
                       <Badge variant="outline" className="font-mono text-[0.7rem] uppercase tracking-wide">
                         {user.role}
                       </Badge>
-                    </TableCell>
-                    <TableCell>
+                    </div>
+                    <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{user.email}</p>
+                    <div className="mt-3">
                       {isSuperAdmin ? (
                         <span className="text-xs text-muted-foreground">Protected</span>
                       ) : isSelf ? (
                         <span className="text-xs text-muted-foreground">Current account</span>
                       ) : (
-                        <div className="flex items-center gap-2">
-                          <Select
-                            value={user.role}
-                            onValueChange={(value) => {
-                              if (value === user.role) return
-                              void handleRoleChange(user, value as Role)
-                            }}
-                          >
-                            <SelectTrigger size="sm" className="w-full">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent align="end">
-                              {roleOptions.map((role) => (
-                                <SelectItem key={role} value={role} disabled={isLocked}>
-                                  {role}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          {savingId === user.id && (
-                            <Button variant="ghost" size="sm" disabled>
-                              Saving...
-                            </Button>
-                          )}
-                        </div>
+                        <Select
+                          value={user.role}
+                          onValueChange={(value) => {
+                            if (value === user.role) return
+                            void handleRoleChange(user, value as Role)
+                          }}
+                        >
+                          <SelectTrigger size="sm" className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent align="end">
+                            {roleOptions.map((role) => (
+                              <SelectItem key={role} value={role} disabled={isLocked}>
+                                {role}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       )}
-                    </TableCell>
-                  </TableRow>
+                    </div>
+                  </div>
                 )
               })}
-            </TableBody>
-          </Table>
+            </div>
+          </div>
         )}
       </CardContent>
     </Card>

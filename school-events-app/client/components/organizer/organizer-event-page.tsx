@@ -1,15 +1,19 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { ArrowLeft } from "lucide-react"
-import { confirmedCount, useStore, waitlistFor } from "@/lib/store"
+import { toast } from "sonner"
+import { ArrowLeft, XCircle } from "lucide-react"
+import { ApiError, confirmedCount, useStore, waitlistFor } from "@/lib/store"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { OrganizerEventDetail } from "@/components/organizer/organizer-event-detail"
 import { StudentPreviewDialog } from "@/components/organizer/student-preview-dialog"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 
 export function OrganizerEventPage() {
-  const { currentUser, loadOrganizerCollections, navigate, route, state } = useStore()
+  const { cancelEvent, currentUser, loadOrganizerCollections, navigate, route, state } = useStore()
+  const [actionId, setActionId] = useState("")
+  const [cancelling, setCancelling] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const eventId = useMemo(() => {
     const [, search = ""] = route.split("?")
@@ -21,6 +25,22 @@ export function OrganizerEventPage() {
     if (!event || event.status === "DRAFT") return
     void loadOrganizerCollections(event.id).catch(() => undefined)
   }, [event, loadOrganizerCollections])
+
+  const handleCancel = async () => {
+    if (!event) return
+
+    setActionId(event.id)
+    try {
+      await cancelEvent(event.id)
+      toast.success(`"${event.title}" cancelled. Affected students are being notified.`)
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
+      else toast.error("Could not cancel event.")
+    } finally {
+      setActionId("")
+      setCancelling(false)
+    }
+  }
 
   if (!currentUser) return null
 
@@ -56,11 +76,28 @@ export function OrganizerEventPage() {
         )}
         waitlist={waitlistFor(state, event.id)}
         onOpenStudentPreview={() => setPreviewing(true)}
+        actionSlot={
+          event.status !== "DRAFT" && event.status !== "CANCELLED" ? (
+            <Button variant="outline" size="sm" onClick={() => setCancelling(true)} disabled={actionId === event.id}>
+              <XCircle data-icon="inline-start" />
+              {actionId === event.id ? "Cancelling..." : "Cancel event"}
+            </Button>
+          ) : undefined
+        }
       />
       <div className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
         Snapshot: {confirmedCount(state, event.id)}/{event.capacity} confirmed, {waitlistFor(state, event.id).length || event.waitlistCount} waitlisted.
       </div>
       <StudentPreviewDialog open={previewing} onOpenChange={setPreviewing} event={event} />
+      <ConfirmDialog
+        open={cancelling}
+        onOpenChange={setCancelling}
+        title={`Cancel "${event.title}"?`}
+        description="This closes the event to new registrations and cancels all existing registrations. Affected students are being notified. This cannot be undone."
+        confirmLabel={actionId === event.id ? "Cancelling..." : "Cancel event"}
+        destructive
+        onConfirm={() => void handleCancel()}
+      />
     </div>
   )
 }

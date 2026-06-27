@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { CalendarClock, CalendarOff, MapPin, Search, Users } from "lucide-react"
+import { CalendarClock, CalendarOff, ChevronRight, MapPin, Search, Users } from "lucide-react"
 import {
   ApiError,
   activeRegistration,
@@ -29,6 +29,7 @@ export function StudentCatalog() {
   const [actionId, setActionId] = useState("")
   const [selectedEventId, setSelectedEventId] = useState("")
   const [isPreviewOpen, setIsPreviewOpen] = useState(true)
+  const [isWideLayout, setIsWideLayout] = useState(false)
   const [registeringEvent, setRegisteringEvent] = useState<SchoolEvent | null>(null)
   const [cancellingRegistration, setCancellingRegistration] = useState<{ id: string; title: string } | null>(null)
   const [retainedCancelledEventIds, setRetainedCancelledEventIds] = useState<string[]>([])
@@ -50,7 +51,7 @@ export function StudentCatalog() {
     return filtered.sort((a, b) => a.startsAt.localeCompare(b.startsAt))
   }, [filters.name, retainedCancelledEventIds, state.events])
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? events[0] ?? null
-  const showPreviewPane = Boolean(selectedEvent) && isPreviewOpen
+  const showPreviewPane = Boolean(selectedEvent) && isPreviewOpen && isWideLayout
   const selectedRegistration =
     selectedEvent && currentUser ? activeRegistration(state, selectedEvent.id, currentUser.id) : undefined
   const selectedWaitlistPosition = selectedRegistration ? waitlistPosition(state, selectedRegistration) : null
@@ -61,6 +62,13 @@ export function StudentCatalog() {
       setIsPreviewOpen(true)
     }
   }, [routeEventId])
+
+  useEffect(() => {
+    const syncLayout = () => setIsWideLayout(window.innerWidth >= 1280)
+    syncLayout()
+    window.addEventListener("resize", syncLayout)
+    return () => window.removeEventListener("resize", syncLayout)
+  }, [])
 
   useEffect(() => {
     if (!selectedEvent) return
@@ -121,6 +129,17 @@ export function StudentCatalog() {
     }
   }
 
+  const openEvent = (eventId: string) => {
+    setSelectedEventId(eventId)
+    if (!isWideLayout) {
+      navigate(`/dashboard/browse/event?id=${eventId}`)
+      return
+    }
+
+    setIsPreviewOpen(true)
+    navigate(`/dashboard/browse?event=${eventId}`)
+  }
+
   const onCancel = async (registrationId: string, title: string) => {
     setActionId(registrationId)
     try {
@@ -144,7 +163,7 @@ export function StudentCatalog() {
         </p>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -190,13 +209,16 @@ export function StudentCatalog() {
         <div
           className={cn(
             "grid gap-6 xl:items-start",
-            showPreviewPane && "xl:grid-cols-[minmax(0,1.15fr)_minmax(24rem,0.85fr)]",
+            showPreviewPane && "xl:grid-cols-[minmax(0,1.35fr)_minmax(22rem,0.9fr)]",
           )}
         >
           <div
             className={cn(
-              "grid content-start items-start gap-4 xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto",
-              showPreviewPane ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-2 xl:pr-3" : "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3",
+              "grid w-full content-start items-start gap-4",
+              showPreviewPane && "xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto xl:pr-3 app-scrollbar",
+              showPreviewPane
+                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3"
+                : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
             )}
           >
             {events.map((event) => {
@@ -210,65 +232,91 @@ export function StudentCatalog() {
                 <Card
                   key={event.id}
                   className={cn(
-                    "flex h-auto cursor-pointer self-start overflow-hidden transition-colors hover:border-primary/40",
+                    "flex h-full cursor-pointer self-start overflow-hidden rounded-2xl border border-border/70 bg-card pt-0 pb-0 shadow-sm transition-[border-color,box-shadow,transform] hover:border-primary/40 hover:shadow-md",
                     selectedEvent?.id === event.id && "ring-2 ring-primary/30",
                     isCancelled && "border-destructive/50 bg-destructive/5",
+                    "max-h-[110px] sm:max-h-none sm:pb-4",
                   )}
-                  onClick={() => {
-                    setSelectedEventId(event.id)
-                    setIsPreviewOpen(true)
-                    navigate(`/dashboard/browse?event=${event.id}`)
-                  }}
+                  onClick={() => openEvent(event.id)}
                 >
-                  <EventImage src={event.images[0]?.url} alt={event.title} className="aspect-[16/10] w-full" />
-                  <CardHeader>
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-semibold leading-snug text-pretty">{event.title}</h3>
-                      {isCancelled && <EventStatusBadge status={event.status} />}
+                  <div className="flex h-full w-full items-stretch sm:hidden">
+                    <div className="m-2 w-16 shrink-0 overflow-hidden rounded-xl border border-border/60 bg-muted/30">
+                      <EventImage src={event.images[0]?.url} alt={event.title} className="h-16 w-16" />
                     </div>
-                    <div className="flex items-start justify-between gap-3">
-                      <p className="line-clamp-2 flex-1 text-sm text-muted-foreground text-pretty">
-                        {event.description || "No description provided."}
-                      </p>
-                      {myReg && (
-                        <div className="flex shrink-0 items-center gap-2">
-                          <RegistrationStatusBadge status={myReg.status} />
-                          {pos && <span className="font-mono text-xs text-muted-foreground">#{pos}</span>}
+                    <div className="flex min-w-0 flex-1 items-center gap-3 py-2 pr-3">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate pr-2 text-sm font-semibold leading-tight">{event.title}</h3>
+                        <p className="truncate font-mono text-[0.68rem] text-muted-foreground">
+                          {formatDateRange(event.startsAt, event.endsAt)}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-xs text-muted-foreground">
+                            {confirmed}/{event.capacity} seats
+                          </span>
+                          {myReg && <RegistrationStatusBadge status={myReg.status} />}
+                          {isCancelled && <EventStatusBadge status={event.status} />}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center">
+                        <Button variant="ghost" size="icon-sm" className="rounded-full border border-border/60 bg-background/80">
+                          <ChevronRight className="size-4" />
+                          <span className="sr-only">Open event</span>
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="hidden h-full sm:flex sm:flex-col">
+                    <EventImage src={event.images[0]?.url} alt={event.title} className="aspect-[16/10] w-full" />
+                    <CardHeader className="flex flex-1 flex-col justify-between gap-3">
+                      <div className="flex flex-wrap items-start gap-2.5">
+                        <h3 className="min-w-0 flex-1 break-words text-base font-semibold leading-snug text-pretty">{event.title}</h3>
+                        {isCancelled && <EventStatusBadge status={event.status} />}
+                      </div>
+                      <div className="flex flex-col gap-2.5">
+                        <p className="line-clamp-3 flex-1 break-words text-sm text-muted-foreground text-pretty">
+                          {event.description || "No description provided."}
+                        </p>
+                        {myReg && (
+                          <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            <RegistrationStatusBadge status={myReg.status} />
+                            {pos && <span className="font-mono text-xs text-muted-foreground">#{pos}</span>}
+                          </div>
+                        )}
+                      </div>
+                    </CardHeader>
+
+                    <CardContent className="flex flex-1 flex-col justify-between gap-3 pb-5 pt-3">
+                      {isCancelled && (
+                        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-destructive">
+                          Cancelled while viewing
                         </div>
                       )}
-                    </div>
-                  </CardHeader>
-
-                  <CardContent className="flex flex-col gap-3 pb-5 pt-3">
-                    {isCancelled && (
-                      <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-destructive">
-                        Cancelled while viewing
+                      <div className="flex flex-col gap-2 text-sm">
+                        <span className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground whitespace-normal break-words">
+                          <CalendarClock className="size-3.5 shrink-0" />
+                          {formatDateRange(event.startsAt, event.endsAt)}
+                        </span>
+                        <span className="flex flex-wrap items-center gap-2 text-muted-foreground whitespace-normal break-words">
+                          <MapPin className="size-3.5 shrink-0" />
+                          {isUrl(event.location) ? (
+                            <span className="break-words">Online event</span>
+                          ) : (
+                            <span className="break-words">{event.location || "Location TBD"}</span>
+                          )}
+                        </span>
                       </div>
-                    )}
-                    <div className="flex flex-col gap-2 text-sm">
-                      <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-                        <CalendarClock className="size-3.5 shrink-0" />
-                        {formatDateRange(event.startsAt, event.endsAt)}
-                      </span>
-                      <span className="flex items-center gap-2 text-muted-foreground">
-                        <MapPin className="size-3.5 shrink-0" />
-                        {isUrl(event.location) ? (
-                          <span className="truncate">Online event</span>
-                        ) : (
-                          <span className="truncate">{event.location || "Location TBD"}</span>
-                        )}
-                      </span>
-                    </div>
 
-                    <CapacityMeter confirmed={confirmed} capacity={event.capacity} waitlist={waitCount} />
-                  </CardContent>
+                      <CapacityMeter confirmed={confirmed} capacity={event.capacity} waitlist={waitCount} />
+                    </CardContent>
+                  </div>
                 </Card>
               )
             })}
           </div>
 
           {showPreviewPane && selectedEvent && (
-            <div className="xl:sticky xl:top-24 xl:self-start">
+            <div className="hidden xl:sticky xl:top-24 xl:block xl:self-start">
               <StudentEventDetail
                 event={selectedEvent}
                 confirmed={confirmedCount(state, selectedEvent.id)}
@@ -341,9 +389,9 @@ export function CapacityMeter({
   const isFull = confirmed >= capacity
   return (
     <div className="mt-auto flex flex-col gap-1.5">
-      <div className="flex items-center justify-between text-xs">
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-          <Users className="size-3.5" />
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="flex flex-wrap items-center gap-1.5 whitespace-normal break-words text-muted-foreground">
+          <Users className="size-3.5 shrink-0" />
           {confirmed} / {capacity} seats{waitlist > 0 ? ` - ${waitlist} waitlisted` : ""}
         </span>
         {isFull ? (

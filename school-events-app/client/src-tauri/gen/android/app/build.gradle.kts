@@ -15,12 +15,15 @@ val tauriProperties = Properties().apply {
 
 android {
     compileSdk = 36
-    namespace = "com.hades.client"
+    namespace = "com.hades.events.app"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.hades.client"
+        applicationId = "com.hades.events.app"
         minSdk = 24
         targetSdk = 36
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }

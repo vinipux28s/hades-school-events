@@ -9,6 +9,7 @@ import {
   PartyPopper,
   Rocket,
   ShieldAlert,
+  UserPlus,
   type LucideIcon,
 } from "lucide-react"
 import type { NotificationType } from "@/lib/types"
@@ -92,6 +93,13 @@ const NOTIFICATION_PRESENTATION: Record<NotificationType, NotificationPresentati
     badgeClassName: "border-orange-400/30 bg-orange-400/10 text-orange-100",
     iconClassName: "text-orange-200",
   },
+  UserRegistered: {
+    icon: UserPlus,
+    label: "Welcome",
+    accentClassName: "bg-teal-500",
+    badgeClassName: "border-teal-400/30 bg-teal-400/10 text-teal-100",
+    iconClassName: "text-teal-200",
+  },
   WaitlistPositionChanged: {
     icon: ListOrdered,
     label: "Waitlist position",
@@ -101,6 +109,14 @@ const NOTIFICATION_PRESENTATION: Record<NotificationType, NotificationPresentati
   },
 }
 
-export function getNotificationPresentation(type: NotificationType) {
-  return NOTIFICATION_PRESENTATION[type]
+const FALLBACK_PRESENTATION: NotificationPresentation = {
+  icon: BellRing,
+  label: "Notification",
+  accentClassName: "bg-slate-500",
+  badgeClassName: "border-slate-400/30 bg-slate-400/10 text-slate-100",
+  iconClassName: "text-slate-200",
+}
+
+export function getNotificationPresentation(type: string) {
+  return NOTIFICATION_PRESENTATION[type as NotificationType] ?? FALLBACK_PRESENTATION
 }

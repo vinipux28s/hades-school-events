@@ -1,4 +1,4 @@
-package com.hades.client
+package com.hades.events.app
 
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge

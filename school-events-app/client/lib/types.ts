@@ -127,6 +127,7 @@ export type NotificationType =
   | "OrganizerMilestone"
   | "OrganizerStatsDigest"
   | "UserRoleDemoted"
+  | "UserRegistered"
   | "WaitlistPositionChanged"
 
 export type OrganizerStatsFrequency = "Instant" | "Batch10" | "Batch100" | "Hourly2" | "Disabled"

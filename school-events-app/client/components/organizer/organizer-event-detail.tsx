@@ -41,12 +41,12 @@ export function OrganizerEventDetail({
       <CardHeader>
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <EventStatusBadge status={event.status} />
               <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">{event.category}</span>
             </div>
             <h3 className="text-lg font-semibold tracking-tight text-pretty">{event.title}</h3>
-            <p className="max-w-2xl text-sm text-muted-foreground text-pretty">{event.description}</p>
+            <p className="max-w-2xl break-words text-sm text-muted-foreground text-pretty">{event.description}</p>
           </div>
           {(onOpenDedicatedPage || onOpenStudentPreview || onClose) && (
             <div className="flex shrink-0 items-start gap-2">
@@ -62,17 +62,17 @@ export function OrganizerEventDetail({
             </div>
           )}
         </div>
-        {actionSlot && <div className="flex flex-wrap gap-2 pt-4">{actionSlot}</div>}
+        {actionSlot && <div className="flex flex-wrap items-center gap-2 pt-4">{actionSlot}</div>}
       </CardHeader>
       <CardContent className="pt-0">
         <div className="max-h-[34rem] space-y-4 overflow-y-auto pr-2 app-scrollbar">
           <div className="rounded-xl border bg-card/60 p-4">
             <div className="flex flex-col gap-2 text-sm">
-              <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+              <span className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground whitespace-normal break-words">
                 <CalendarClock className="size-3.5" />
                 {formatDateRange(event.startsAt, event.endsAt)}
               </span>
-              <span className="flex items-center gap-2 text-muted-foreground">
+              <span className="flex flex-wrap items-center gap-2 text-muted-foreground whitespace-normal break-words">
                 <MapPin className="size-3.5" />
                 {isUrl(event.location) ? "Online event" : event.location || "Location TBD"}
               </span>
@@ -82,7 +82,7 @@ export function OrganizerEventDetail({
             </div>
           </div>
 
-          <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
+          <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
             <section className="flex flex-col gap-2">
               <h3 className="text-sm font-semibold">Confirmed registrations</h3>
               {confirmed.length === 0 ? (
@@ -95,33 +95,51 @@ export function OrganizerEventDetail({
                   </EmptyHeader>
                 </Empty>
               ) : (
-                <div className="overflow-x-auto rounded-xl border bg-card/60 app-scrollbar">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="w-10">#</TableHead>
-                        <TableHead>Name</TableHead>
-                        <TableHead>Email</TableHead>
-                        <TableHead className="text-right">Registered</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {confirmed.map((registration, index) => (
-                        <TableRow key={registration.id}>
-                          <TableCell className="font-mono text-muted-foreground">{String(index + 1).padStart(2, "0")}.</TableCell>
-                          <TableCell className="max-w-44 truncate font-medium" title={registration.userName ?? "Unknown"}>
-                            {registration.userName ?? "Unknown"}
-                          </TableCell>
-                          <TableCell className="max-w-52 truncate font-mono text-xs text-muted-foreground" title={registration.userEmail}>
-                            {registration.userEmail}
-                          </TableCell>
-                          <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                            {new Date(registration.registeredAt).toLocaleString()}
-                          </TableCell>
+                <div className="rounded-xl border bg-card/60">
+                  <div className="hidden max-h-[22rem] overflow-x-auto overflow-y-auto app-scrollbar md:block">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="w-10">#</TableHead>
+                          <TableHead>Name</TableHead>
+                          <TableHead>Email</TableHead>
+                          <TableHead className="text-right">Registered</TableHead>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                      </TableHeader>
+                      <TableBody>
+                        {confirmed.map((registration, index) => (
+                          <TableRow key={registration.id}>
+                            <TableCell className="font-mono text-muted-foreground">{String(index + 1).padStart(2, "0")}.</TableCell>
+                            <TableCell className="max-w-44 truncate font-medium" title={registration.userName ?? "Unknown"}>
+                              {registration.userName ?? "Unknown"}
+                            </TableCell>
+                            <TableCell className="max-w-52 truncate font-mono text-xs text-muted-foreground" title={registration.userEmail}>
+                              {registration.userEmail}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-xs text-muted-foreground">
+                              {new Date(registration.registeredAt).toLocaleString()}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  <div className="flex max-h-[22rem] flex-col gap-2 overflow-y-auto p-3 app-scrollbar md:hidden">
+                    {confirmed.map((registration, index) => (
+                      <div key={registration.id} className="rounded-lg border bg-background/70 p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="break-words font-medium">{registration.userName ?? "Unknown"}</p>
+                            <p className="break-all font-mono text-xs text-muted-foreground">{registration.userEmail}</p>
+                          </div>
+                          <span className="font-mono text-xs text-muted-foreground">{String(index + 1).padStart(2, "0")}.</span>
+                        </div>
+                        <p className="mt-2 font-mono text-[0.7rem] text-muted-foreground">
+                          {new Date(registration.registeredAt).toLocaleString()}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </section>
@@ -131,15 +149,15 @@ export function OrganizerEventDetail({
               {waitlist.length === 0 ? (
                 <p className="rounded-xl border bg-card/60 p-4 text-sm text-muted-foreground">No one is waitlisted.</p>
               ) : (
-                <div className="flex flex-col gap-2">
+                <div className="flex max-h-[22rem] flex-col gap-2 overflow-y-auto app-scrollbar">
                   {waitlist.map((registration, index) => {
                     const position = registration.waitlistPosition ?? index + 1
                     return (
                       <div className="flex items-start gap-3 rounded-xl border bg-card/60 p-3" key={registration.id}>
                         <span className="font-mono text-sm text-muted-foreground">{String(position).padStart(2, "0")}.</span>
                         <div className="min-w-0">
-                          <p className="truncate font-medium" title={registration.userName ?? "Unknown"}>{registration.userName ?? "Unknown"}</p>
-                          <p className="truncate font-mono text-xs text-muted-foreground" title={registration.userEmail}>{registration.userEmail}</p>
+                          <p className="break-words font-medium" title={registration.userName ?? "Unknown"}>{registration.userName ?? "Unknown"}</p>
+                          <p className="break-all font-mono text-xs text-muted-foreground" title={registration.userEmail}>{registration.userEmail}</p>
                         </div>
                       </div>
                     )

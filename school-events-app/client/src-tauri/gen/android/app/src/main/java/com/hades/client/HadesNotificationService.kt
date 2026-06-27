@@ -1,4 +1,4 @@
-package com.hades.client
+package com.hades.events.app
 
 import android.app.Notification
 import android.app.NotificationChannel

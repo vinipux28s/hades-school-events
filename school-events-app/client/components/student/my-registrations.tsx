@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
-import { CalendarClock, MapPin, Ticket } from "lucide-react"
+import { CalendarClock, ChevronRight, MapPin, Ticket } from "lucide-react"
 import { ApiError, useStore, waitlistPosition } from "@/lib/store"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -83,11 +83,11 @@ export function MyRegistrations() {
       ) : (
         <div className="flex flex-col gap-3">
           {rows.map(({ reg, event, position }) => (
-            <Card key={reg.id}>
-              <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-medium">{event.title}</h3>
+            <Card key={reg.id} className="overflow-hidden">
+              <CardContent className="flex max-h-[110px] items-center gap-3 px-4 py-3 sm:max-h-none sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="truncate font-medium">{event.title}</h3>
                     <RegistrationStatusBadge status={reg.status} />
                     {position && (
                       <span className="font-mono text-xs text-muted-foreground">
@@ -95,25 +95,38 @@ export function MyRegistrations() {
                       </span>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1.5 font-mono">
-                      <CalendarClock className="size-3.5" />
+                  <div className="mt-1 flex flex-col gap-1 text-xs text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1">
+                    <span className="flex items-center gap-1.5 font-mono whitespace-normal break-words">
+                      <CalendarClock className="size-3.5 shrink-0" />
                       {event.startsAt && event.endsAt ? formatDateRange(event.startsAt, event.endsAt) : "Time TBA"}
                     </span>
-                    <span className="flex items-center gap-1.5">
-                      <MapPin className="size-3.5" />
+                    <span className="hidden items-center gap-1.5 whitespace-normal break-words sm:flex">
+                      <MapPin className="size-3.5 shrink-0" />
                       {isUrl(event.location) ? "Online event" : event.location || "Location TBD"}
                     </span>
                   </div>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCancellingRegistration({ id: reg.id, title: event.title })}
-                  disabled={actionId === reg.id}
-                >
-                  {actionId === reg.id ? "Cancelling..." : "Cancel registration"}
-                </Button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="hidden sm:inline-flex"
+                    onClick={() => setCancellingRegistration({ id: reg.id, title: event.title })}
+                    disabled={actionId === reg.id}
+                  >
+                    {actionId === reg.id ? "Cancelling..." : "Cancel registration"}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="sm:hidden"
+                    onClick={() => setCancellingRegistration({ id: reg.id, title: event.title })}
+                    disabled={actionId === reg.id}
+                  >
+                    <ChevronRight className="size-4" />
+                    <span className="sr-only">Manage registration</span>
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           ))}
