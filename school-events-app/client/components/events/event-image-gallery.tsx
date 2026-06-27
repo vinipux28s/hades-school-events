@@ -67,8 +67,8 @@ export function EventImageGallery({ images, alt, className }: EventImageGalleryP
             >
               <ChevronRight className="size-5" />
             </button>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-xl bg-gradient-to-t from-black/70 via-black/25 to-transparent px-3 pb-3 pt-12">
-              <div className="pointer-events-auto flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-xl bg-gradient-to-t from-black/70 via-black/25 to-transparent px-3 pb-3 pt-12 opacity-0 transition-all sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+              <div className="pointer-events-none flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] sm:group-hover:pointer-events-auto sm:group-focus-within:pointer-events-auto [&::-webkit-scrollbar]:hidden">
                 {images.map((image, index) => (
                   <button
                     key={`${image.url}-${index}`}
