@@ -25,6 +25,7 @@ import {
   fetchNotificationPreferences,
   fetchOrganizerRegistrations,
   fetchOrganizerWaitlist,
+  normalizeEvent,
   publishEvent as publishEventRequest,
   registerForEvent as registerForEventRequest,
   markAllNotificationsRead as markAllNotificationsReadRequest,
@@ -842,6 +843,22 @@ function useNotificationStream({
       }
     }
 
+    const handleEventLifecycle = (event: Event) => {
+      if (streamRef.current !== stream) return
+
+      try {
+        const payload = normalizeEvent(JSON.parse((event as MessageEvent<string>).data) as Record<string, unknown>)
+        if (!payload.id) return
+
+        setState((current) => ({
+          ...current,
+          events: upsertEventEntry(current.events, payload),
+        }))
+      } catch (err) {
+        console.debug("Failed to apply realtime event lifecycle payload", err)
+      }
+    }
+
     const handleError = (err: Event) => {
       if (streamRef.current !== stream) return
       console.debug("SSE error", err)
@@ -851,6 +868,9 @@ function useNotificationStream({
     stream.addEventListener("connected", markConnected)
     stream.addEventListener("ping", handlePing)
     stream.addEventListener("notification", handleNotification)
+    stream.addEventListener("EVENT_PUBLISHED", handleEventLifecycle)
+    stream.addEventListener("EVENT_CANCELLED", handleEventLifecycle)
+    stream.addEventListener("EVENT_STATS_CHANGED", handleEventCountersUpdated)
     stream.addEventListener("event_counters_updated", handleEventCountersUpdated)
     stream.onerror = handleError
 
@@ -858,6 +878,9 @@ function useNotificationStream({
       stream.removeEventListener("connected", markConnected)
       stream.removeEventListener("ping", handlePing)
       stream.removeEventListener("notification", handleNotification)
+      stream.removeEventListener("EVENT_PUBLISHED", handleEventLifecycle)
+      stream.removeEventListener("EVENT_CANCELLED", handleEventLifecycle)
+      stream.removeEventListener("EVENT_STATS_CHANGED", handleEventCountersUpdated)
       stream.removeEventListener("event_counters_updated", handleEventCountersUpdated)
       stream.onerror = null
 
@@ -960,6 +983,15 @@ function normalizeAppRoute(route: string) {
 
 function upsertUser(users: User[], user: User) {
   return [...users.filter((entry) => entry.id !== user.id), user]
+}
+
+function upsertEventEntry(events: SchoolEvent[], event: SchoolEvent) {
+  const existingIndex = events.findIndex((entry) => entry.id === event.id)
+  if (existingIndex === -1) {
+    return [event, ...events]
+  }
+
+  return events.map((entry) => (entry.id === event.id ? event : entry))
 }
 
 function mergeUsersFromRegistrations(users: User[], registrations: Registration[]) {
