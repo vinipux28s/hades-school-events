@@ -7,6 +7,8 @@ using api.Services.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using shared.Realtime;
+using StackExchange.Redis;
 
 namespace worker;
 
@@ -16,7 +18,8 @@ public sealed class Worker(
     IEmailSender emailSender,
     IConfiguration configuration,
     IOptionsMonitor<AppOptions> appOptions,
-    TimeProvider timeProvider) : BackgroundService
+    TimeProvider timeProvider,
+    IConnectionMultiplexer? redisConnection = null) : BackgroundService
 {
     private static readonly TimeSpan RecoverySweepInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ReminderInterval = TimeSpan.FromHours(1);
@@ -28,6 +31,7 @@ public sealed class Worker(
     private readonly IEmailSender _emailSender = emailSender;
     private readonly IOptionsMonitor<AppOptions> _appOptions = appOptions;
     private readonly Channel<bool> _pendingJobSignals = Channel.CreateUnbounded<bool>();
+    private readonly ISubscriber? _redisSubscriber = redisConnection?.GetSubscriber();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -39,8 +43,13 @@ public sealed class Worker(
 
         logger.LogInformation("Notification worker started.");
         _pendingJobSignals.Writer.TryWrite(true);
+        var listenTask = Task.Factory.StartNew(
+            () => ListenForOutboxNotificationsAsync(stoppingToken),
+            stoppingToken,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default).Unwrap();
         await Task.WhenAll(
-            ListenForOutboxNotificationsAsync(stoppingToken),
+            listenTask,
             RunPendingJobPumpAsync(stoppingToken),
             RunRecoverySweepAsync(stoppingToken),
             RunReminderSweepAsync(stoppingToken),
@@ -264,6 +273,7 @@ public sealed class Worker(
                 logger.LogWarning("Notification job {JobId} has no recipient or fan-out target.", job.Id);
             }
 
+            await PublishTelemetryAsync(dbContext, job, cancellationToken);
             job.Status = NotificationJobStatus.Sent;
             job.ProcessedAtUtc = timeProvider.GetUtcNow();
             job.UpdatedAtUtc = job.ProcessedAtUtc.Value;
@@ -492,10 +502,10 @@ public sealed class Worker(
         var sendEmail = ShouldSendEmail(job.Type) && preference.EmailEnabled;
         var deliverInApp = forceSecurityNotice || preference.PushEnabled;
 
-        Guid? inboxMessageId = null;
+        NotificationInboxMessage? inboxMessage = null;
         if (sendEmail || deliverInApp)
         {
-            inboxMessageId = await EnsureInboxMessageAsync(dbContext, job, userId, cancellationToken);
+            inboxMessage = await EnsureInboxMessageAsync(dbContext, job, userId, cancellationToken);
         }
 
         if (sendEmail)
@@ -511,7 +521,7 @@ public sealed class Worker(
                 try
                 {
                     var clientBaseUrl = _appOptions.CurrentValue.ClientBaseUrl.TrimEnd('/');
-                    await _emailSender.SendAsync(job, recipient, inboxMessageId!.Value, clientBaseUrl, cancellationToken);
+                    await _emailSender.SendAsync(job, recipient, inboxMessage!.Id, clientBaseUrl, cancellationToken);
                     await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Email, cancellationToken);
                     await dbContext.SaveChangesAsync(cancellationToken);
                     logger.LogInformation("Email sent for job {JobId} to user {UserId} ({Email})", job.Id, userId, recipient.Email);
@@ -526,13 +536,14 @@ public sealed class Worker(
 
         if (deliverInApp)
         {
+            await PublishUserNotificationAsync(userId, inboxMessage!, cancellationToken);
             await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.InApp, cancellationToken);
             await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Push, cancellationToken);
             logger.LogInformation("Delivery logs added for job {JobId} user {UserId}", job.Id, userId);
         }
     }
 
-    private async Task<Guid> EnsureInboxMessageAsync(
+    private async Task<NotificationInboxMessage> EnsureInboxMessageAsync(
         SchoolEventsDbContext dbContext,
         NotificationJob job,
         Guid userId,
@@ -543,7 +554,7 @@ public sealed class Worker(
 
         if (existing is not null)
         {
-            return existing.Id;
+            return existing;
         }
 
         var inboxMessage = new NotificationInboxMessage
@@ -560,7 +571,181 @@ public sealed class Worker(
         dbContext.NotificationInboxMessages.Add(inboxMessage);
         await dbContext.SaveChangesAsync(cancellationToken);
         logger.LogDebug("Queued in-app message {MessageId} for job {JobId} user {UserId}", inboxMessage.Id, job.Id, userId);
-        return inboxMessage.Id;
+        return inboxMessage;
+    }
+
+    private async Task PublishUserNotificationAsync(
+        Guid userId,
+        NotificationInboxMessage inboxMessage,
+        CancellationToken cancellationToken)
+    {
+        if (_redisSubscriber is null)
+        {
+            logger.LogWarning("Redis is not configured. Skipping live notification publish for user {UserId}.", userId);
+            return;
+        }
+
+        var payload = new
+        {
+            id = inboxMessage.Id,
+            jobId = inboxMessage.JobId,
+            type = inboxMessage.Type.ToString(),
+            subject = inboxMessage.Subject,
+            body = inboxMessage.Body,
+            payload = JsonSerializer.Deserialize<JsonElement>(inboxMessage.PayloadJson),
+            createdAtUtc = inboxMessage.CreatedAtUtc,
+            readAtUtc = inboxMessage.ReadAtUtc
+        };
+
+        await PublishEnvelopeAsync(
+            RealtimeChannelNames.UserNotifications(userId),
+            RealtimeEventNames.Notification,
+            payload,
+            cancellationToken);
+    }
+
+    private async Task PublishTelemetryAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob job,
+        CancellationToken cancellationToken)
+    {
+        if (_redisSubscriber is null || !job.EventId.HasValue)
+        {
+            return;
+        }
+
+        switch (job.Type)
+        {
+            case NotificationJobType.EventPublished:
+                await PublishEventSnapshotAsync(
+                    dbContext,
+                    job.EventId.Value,
+                    RealtimeEventNames.EventPublished,
+                    cancellationToken);
+                break;
+
+            case NotificationJobType.EventCancelled:
+                await PublishEventSnapshotAsync(
+                    dbContext,
+                    job.EventId.Value,
+                    RealtimeEventNames.EventCancelled,
+                    cancellationToken);
+                break;
+
+            case NotificationJobType.RegistrationConfirmed:
+            case NotificationJobType.RegistrationWaitlisted:
+            case NotificationJobType.RegistrationCancelled:
+            case NotificationJobType.WaitlistPromoted:
+            case NotificationJobType.WaitlistPositionChanged:
+                await PublishEventStatsChangedAsync(dbContext, job.EventId.Value, cancellationToken);
+                break;
+        }
+    }
+
+    private async Task PublishEventSnapshotAsync(
+        SchoolEventsDbContext dbContext,
+        Guid eventId,
+        string eventName,
+        CancellationToken cancellationToken)
+    {
+        var schoolEvent = await dbContext.Events
+            .AsNoTracking()
+            .Include(currentEvent => currentEvent.Images)
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == eventId, cancellationToken);
+
+        if (schoolEvent is null)
+        {
+            logger.LogWarning("Unable to publish realtime event snapshot. Event {EventId} was not found.", eventId);
+            return;
+        }
+
+        var confirmedCount = await dbContext.Bookings.CountAsync(
+            booking => booking.EventId == eventId && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+        var waitlistCount = await dbContext.Bookings.CountAsync(
+            booking => booking.EventId == eventId && booking.Status == BookingStatus.Waitlisted,
+            cancellationToken);
+
+        var payload = new
+        {
+            id = schoolEvent.Id,
+            organizerId = schoolEvent.OrganizerId,
+            title = schoolEvent.Title,
+            description = schoolEvent.Description,
+            category = schoolEvent.Category,
+            startsAtUtc = schoolEvent.StartsAtUtc,
+            endsAtUtc = schoolEvent.EndsAtUtc,
+            location = schoolEvent.Location,
+            images = schoolEvent.Images
+                .OrderBy(image => image.SortOrder)
+                .Select(image => new
+                {
+                    id = image.Id,
+                    url = image.Url,
+                    publicId = image.PublicId,
+                    displayOrder = image.SortOrder
+                })
+                .ToList(),
+            capacity = schoolEvent.Capacity,
+            confirmedCount,
+            waitlistCount,
+            status = schoolEvent.Status.ToString(),
+            createdAtUtc = schoolEvent.CreatedAtUtc,
+            updatedAtUtc = schoolEvent.UpdatedAtUtc
+        };
+
+        await PublishEnvelopeAsync(
+            RealtimeChannelNames.EventsTelemetry,
+            eventName,
+            payload,
+            cancellationToken);
+    }
+
+    private async Task PublishEventStatsChangedAsync(
+        SchoolEventsDbContext dbContext,
+        Guid eventId,
+        CancellationToken cancellationToken)
+    {
+        var confirmedCount = await dbContext.Bookings.CountAsync(
+            booking => booking.EventId == eventId && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+        var waitlistCount = await dbContext.Bookings.CountAsync(
+            booking => booking.EventId == eventId && booking.Status == BookingStatus.Waitlisted,
+            cancellationToken);
+
+        await PublishEnvelopeAsync(
+            RealtimeChannelNames.EventsTelemetry,
+            RealtimeEventNames.EventStatsChanged,
+            new
+            {
+                eventId,
+                confirmedCount,
+                waitlistCount
+            },
+            cancellationToken);
+    }
+
+    private async Task PublishEnvelopeAsync(
+        string channel,
+        string eventName,
+        object payload,
+        CancellationToken cancellationToken)
+    {
+        if (_redisSubscriber is null)
+        {
+            return;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var message = JsonSerializer.Serialize(
+            new
+            {
+                eventName,
+                payload
+            },
+            PayloadJsonOptions);
+
+        await _redisSubscriber.PublishAsync(RedisChannel.Literal(channel), message);
     }
 
     private static bool ShouldSendEmail(NotificationJobType jobType)

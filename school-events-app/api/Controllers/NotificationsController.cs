@@ -1,7 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Json;
-using System.Threading.Channels;
 using api.Contracts.Notifications;
 using api.Data;
 using api.Data.Entities;
@@ -9,7 +9,8 @@ using api.Data.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
+using shared.Realtime;
+using StackExchange.Redis;
 
 namespace api.Controllers;
 
@@ -18,18 +19,18 @@ namespace api.Controllers;
 [Route("api/notifications")]
 public sealed class NotificationsController(
     SchoolEventsDbContext dbContext,
-    IConfiguration configuration,
     TimeProvider timeProvider,
     IHostApplicationLifetime applicationLifetime,
+    IConnectionMultiplexer redisConnection,
     ILogger<NotificationsController> logger) : ControllerBase
 {
     private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(180);
 
     private readonly SchoolEventsDbContext _dbContext = dbContext;
-    private readonly string? _connectionString = configuration.GetConnectionString("DefaultConnection");
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IHostApplicationLifetime _applicationLifetime = applicationLifetime;
+    private readonly ISubscriber _subscriber = redisConnection.GetSubscriber();
     private readonly ILogger<NotificationsController> _logger = logger;
 
     [HttpGet("preferences")]
@@ -73,6 +74,7 @@ public sealed class NotificationsController(
             _logger.LogWarning("UpdatePreferences: authenticated user {UserId} not found in DB", userId);
             return Unauthorized();
         }
+
         preference.EmailEnabled = request.EmailEnabled;
         preference.PushEnabled = request.PushEnabled;
         preference.RoleChangeNotifications = request.RoleChangeNotifications;
@@ -183,87 +185,45 @@ public sealed class NotificationsController(
         var streamCancellationToken = shutdownCts.Token;
 
         var userId = GetAuthenticatedUserId();
-        _logger.LogInformation("SSE stream opened for user {UserId}", userId);
-        if (string.IsNullOrWhiteSpace(_connectionString))
-        {
-            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            return;
-        }
+        var userChannelName = RealtimeChannelNames.UserNotifications(userId);
+        var userChannel = RedisChannel.Literal(userChannelName);
+        var telemetryChannelName = RealtimeChannelNames.EventsTelemetry;
+        var telemetryChannel = RedisChannel.Literal(telemetryChannelName);
 
+        _logger.LogInformation("SSE stream opened for user {UserId}", userId);
         Response.Headers.CacheControl = "no-cache";
         Response.Headers.Connection = "keep-alive";
         Response.Headers.Append("X-Accel-Buffering", "no");
         Response.ContentType = "text/event-stream";
 
-        await WriteEventAsync("connected", new { connectedAtUtc = _timeProvider.GetUtcNow() }, streamCancellationToken);
-        _logger.LogDebug("SSE: flushed unread messages for user {UserId}", userId);
-        await FlushUnreadMessagesAsync(userId, streamCancellationToken);
-
-        var pendingInboxSignals = Channel.CreateUnbounded<bool>();
-        var pendingEventCounters = Channel.CreateUnbounded<string>();
+        using var writeLock = new SemaphoreSlim(1, 1);
         using var heartbeatTimer = new PeriodicTimer(HeartbeatInterval);
 
-        await using var connection = new NpgsqlConnection(_connectionString);
-        await connection.OpenAsync(streamCancellationToken);
-        await using (var command = new NpgsqlCommand("LISTEN notification_inbox_inserted; LISTEN event_counters_updated;", connection))
+        Action<RedisChannel, RedisValue> userHandler = (channel, message) =>
         {
-            await command.ExecuteNonQueryAsync(streamCancellationToken);
-        }
-
-        connection.Notification += (_, args) =>
+            _ = ForwardRedisMessageAsync(userId, userChannelName, message, writeLock, streamCancellationToken);
+        };
+        Action<RedisChannel, RedisValue> telemetryHandler = (channel, message) =>
         {
-            if (args.Channel == "notification_inbox_inserted" && args.Payload == userId.ToString())
-            {
-                pendingInboxSignals.Writer.TryWrite(true);
-            }
-            else if (args.Channel == "event_counters_updated")
-            {
-                pendingEventCounters.Writer.TryWrite(args.Payload ?? string.Empty);
-            }
+            _ = ForwardRedisMessageAsync(userId, telemetryChannelName, message, writeLock, streamCancellationToken);
         };
 
-        var waitForDatabaseSignalsTask = PumpNotificationConnectionAsync(connection, pendingInboxSignals.Writer, streamCancellationToken);
+        await WriteEventAsync("connected", new { connectedAtUtc = _timeProvider.GetUtcNow() }, writeLock, streamCancellationToken);
+        await FlushUnreadMessagesAsync(userId, writeLock, streamCancellationToken);
+
+        await _subscriber.SubscribeAsync(userChannel, userHandler);
+        await _subscriber.SubscribeAsync(telemetryChannel, telemetryHandler);
 
         try
         {
             while (!streamCancellationToken.IsCancellationRequested)
             {
-                var heartbeatTask = heartbeatTimer.WaitForNextTickAsync(streamCancellationToken).AsTask();
-                var inboxSignalTask = pendingInboxSignals.Reader.ReadAsync(streamCancellationToken).AsTask();
-                var eventCountersTask = pendingEventCounters.Reader.ReadAsync(streamCancellationToken).AsTask();
-                var completedTask = await Task.WhenAny(heartbeatTask, inboxSignalTask, eventCountersTask);
-
-                if (completedTask == inboxSignalTask)
-                {
-                    await inboxSignalTask;
-                    _logger.LogDebug("SSE: database signalled new inbox messages for user {UserId}", userId);
-                    await FlushUnreadMessagesAsync(userId, streamCancellationToken);
-                    continue;
-                }
-
-                if (completedTask == eventCountersTask)
-                {
-                    var payload = await eventCountersTask;
-                    try
-                    {
-                        var doc = JsonSerializer.Deserialize<JsonElement>(payload);
-                        _logger.LogDebug("SSE: broadcasting event_counters_updated payload for user {UserId}", userId);
-                        await WriteEventAsync("event_counters_updated", doc, streamCancellationToken);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex, "Failed to parse event_counters_updated payload: {Payload}", payload);
-                    }
-                    continue;
-                }
-
-                if (!await heartbeatTask)
+                if (!await heartbeatTimer.WaitForNextTickAsync(streamCancellationToken))
                 {
                     break;
                 }
 
-                await WriteEventAsync("ping", new { sentAtUtc = _timeProvider.GetUtcNow() }, streamCancellationToken);
-                _logger.LogDebug("SSE: ping sent to user {UserId}", userId);
+                await WriteEventAsync("ping", new { sentAtUtc = _timeProvider.GetUtcNow() }, writeLock, streamCancellationToken);
             }
         }
         catch (OperationCanceledException) when (streamCancellationToken.IsCancellationRequested)
@@ -271,39 +231,45 @@ public sealed class NotificationsController(
         }
         finally
         {
-            pendingInboxSignals.Writer.TryComplete();
-            pendingEventCounters.Writer.TryComplete();
-            await waitForDatabaseSignalsTask;
+            await _subscriber.UnsubscribeAsync(userChannel, userHandler);
+            await _subscriber.UnsubscribeAsync(telemetryChannel, telemetryHandler);
             _logger.LogInformation("SSE stream closed for user {UserId}", userId);
         }
     }
 
-    private static async Task PumpNotificationConnectionAsync(
-        NpgsqlConnection connection,
-        ChannelWriter<bool> writer,
+    private async Task ForwardRedisMessageAsync(
+        Guid userId,
+        string channelName,
+        RedisValue message,
+        SemaphoreSlim writeLock,
         CancellationToken cancellationToken)
     {
         try
         {
-            while (!cancellationToken.IsCancellationRequested)
+            if (!TryParseEnvelope(message, out var eventName, out var payloadJson))
             {
-                await connection.WaitAsync(cancellationToken);
+                _logger.LogWarning("Ignoring malformed realtime payload on channel {Channel} for user {UserId}.", channelName, userId);
+                return;
             }
+
+            await WriteEventAsync(eventName, payloadJson, writeLock, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
-        finally
+        catch (Exception exception)
         {
-            writer.TryComplete();
+            _logger.LogWarning(exception, "Failed to forward realtime payload from Redis channel {Channel} to user {UserId}.", channelName, userId);
         }
     }
 
-    private async Task FlushUnreadMessagesAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task FlushUnreadMessagesAsync(
+        Guid userId,
+        SemaphoreSlim writeLock,
+        CancellationToken cancellationToken)
     {
-        // Send unread messages to the connected client but do NOT mark them as read here.
-        // The client will mark messages as read when they are actually viewed in the UI.
         var messages = await _dbContext.NotificationInboxMessages
+            .AsNoTracking()
             .Where(message => message.UserId == userId && message.ReadAtUtc == null)
             .OrderBy(message => message.CreatedAtUtc)
             .Take(100)
@@ -313,7 +279,11 @@ public sealed class NotificationsController(
 
         foreach (var message in messages)
         {
-            await WriteEventAsync("notification", NotificationMessageResponse.FromEntity(message), cancellationToken);
+            await WriteEventAsync(
+                RealtimeEventNames.Notification,
+                CreateNotificationPayloadJson(message),
+                writeLock,
+                cancellationToken);
         }
     }
 
@@ -329,7 +299,6 @@ public sealed class NotificationsController(
             return preference;
         }
 
-        // Ensure the user exists before creating a preference row to avoid FK violations.
         var userExists = await _dbContext.Users.AnyAsync(u => u.Id == userId, cancellationToken);
         if (!userExists)
         {
@@ -346,20 +315,78 @@ public sealed class NotificationsController(
         return preference;
     }
 
-    private async Task WriteEventAsync(string eventName, object payload, CancellationToken cancellationToken)
+    private async Task WriteEventAsync(
+        string eventName,
+        object payload,
+        SemaphoreSlim writeLock,
+        CancellationToken cancellationToken)
     {
+        var json = JsonSerializer.Serialize(payload, StreamJsonOptions);
+        await WriteEventAsync(eventName, json, writeLock, cancellationToken);
+    }
+
+    private async Task WriteEventAsync(
+        string eventName,
+        string payloadJson,
+        SemaphoreSlim writeLock,
+        CancellationToken cancellationToken)
+    {
+        var buffer = Encoding.UTF8.GetBytes($"event: {eventName}\ndata: {payloadJson}\n\n");
+
+        await writeLock.WaitAsync(cancellationToken);
         try
         {
-            _logger.LogDebug("SSE WriteEvent: {Event} payload keys: {Keys}", eventName, string.Join(',', payload.GetType().GetProperties().Select(p => p.Name)));
+            await Response.Body.WriteAsync(buffer, cancellationToken);
+            await Response.Body.FlushAsync(cancellationToken);
         }
-        catch
+        finally
         {
-            // ignore logging errors
+            writeLock.Release();
         }
-        var json = JsonSerializer.Serialize(payload, StreamJsonOptions);
-        await Response.WriteAsync($"event: {eventName}\n", cancellationToken);
-        await Response.WriteAsync($"data: {json}\n\n", cancellationToken);
-        await Response.Body.FlushAsync(cancellationToken);
+    }
+
+    private static bool TryParseEnvelope(RedisValue message, out string eventName, out string payloadJson)
+    {
+        eventName = string.Empty;
+        payloadJson = string.Empty;
+
+        if (message.IsNullOrEmpty)
+        {
+            return false;
+        }
+
+        using var document = JsonDocument.Parse(message.ToString());
+        if (!document.RootElement.TryGetProperty("eventName", out var eventNameElement)
+            || eventNameElement.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        if (!document.RootElement.TryGetProperty("payload", out var payloadElement))
+        {
+            return false;
+        }
+
+        eventName = eventNameElement.GetString() ?? string.Empty;
+        payloadJson = payloadElement.GetRawText();
+        return !string.IsNullOrWhiteSpace(eventName);
+    }
+
+    private static string CreateNotificationPayloadJson(NotificationInboxMessage message)
+    {
+        var payload = new
+        {
+            id = message.Id,
+            jobId = message.JobId,
+            type = message.Type.ToString(),
+            subject = message.Subject,
+            body = message.Body,
+            payload = JsonSerializer.Deserialize<JsonElement>(message.PayloadJson),
+            createdAtUtc = message.CreatedAtUtc,
+            readAtUtc = message.ReadAtUtc
+        };
+
+        return JsonSerializer.Serialize(payload, StreamJsonOptions);
     }
 
     private Guid GetAuthenticatedUserId()
