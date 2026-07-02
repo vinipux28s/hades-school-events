@@ -186,7 +186,7 @@ jobs:
             done
           fi
 
-          if [ -z "$UNSIGNED_APK" ] && [ "${#APK_CANDIDATES[@]:-0}" -gt 0 ]; then
+          if [ -z "$UNSIGNED_APK" ] && [ "${#APK_CANDIDATES[@]}" -gt 0 ]; then
             for candidate in "${APK_CANDIDATES[@]}"; do
               case "$candidate" in
                 *release*)
