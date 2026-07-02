@@ -8,6 +8,7 @@ namespace api.Services.Notifications;
 
 public sealed class NotificationOutbox(SchoolEventsDbContext dbContext, TimeProvider timeProvider, ILogger<NotificationOutbox> logger) : INotificationOutbox
 {
+    private const string OutboxInsertedSignalChannel = "outbox_inserted";
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
@@ -48,6 +49,9 @@ public sealed class NotificationOutbox(SchoolEventsDbContext dbContext, TimeProv
 
         _dbContext.NotificationJobs.Add(job);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_notify({OutboxInsertedSignalChannel}, {job.Id.ToString()})",
+            cancellationToken);
         _logger.LogInformation("Notification job enqueued {JobId} Type={Type} UserId={UserId} EventId={EventId}", job.Id, job.Type, job.UserId, job.EventId);
         return job;
     }

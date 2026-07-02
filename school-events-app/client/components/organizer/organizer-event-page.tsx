@@ -33,7 +33,6 @@ export function OrganizerEventPage() {
     setActionId(event.id)
     try {
       await publishEvent(event.id)
-      toast.success(`"${event.title}" is now published.`)
     } catch (err) {
       if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
       else toast.error("Could not publish.")
@@ -94,23 +93,25 @@ export function OrganizerEventPage() {
         waitlist={waitlistFor(state, event.id)}
         onOpenStudentPreview={() => setPreviewing(true)}
         actionSlot={
-          event.status === "DRAFT" ? (
-            <>
+          <>
+            {event.status !== "CANCELLED" && (
               <Button variant="outline" size="sm" onClick={() => navigate(`/events/new?event=${event.id}`)}>
                 <Pencil data-icon="inline-start" />
                 Edit
               </Button>
+            )}
+            {event.status === "DRAFT" ? (
               <Button size="sm" onClick={() => setPublishing(true)} disabled={actionId === event.id}>
                 <Send data-icon="inline-start" />
                 {actionId === event.id ? "Publishing..." : "Publish"}
               </Button>
-            </>
-          ) : event.status !== "CANCELLED" ? (
-            <Button variant="outline" size="sm" onClick={() => setCancelling(true)} disabled={actionId === event.id}>
-              <XCircle data-icon="inline-start" />
-              {actionId === event.id ? "Cancelling..." : "Cancel event"}
-            </Button>
-          ) : undefined
+            ) : event.status !== "CANCELLED" ? (
+              <Button variant="outline" size="sm" onClick={() => setCancelling(true)} disabled={actionId === event.id}>
+                <XCircle data-icon="inline-start" />
+                {actionId === event.id ? "Cancelling..." : "Cancel event"}
+              </Button>
+            ) : null}
+          </>
         }
       />
       <div className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">

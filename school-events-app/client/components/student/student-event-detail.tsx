@@ -94,19 +94,24 @@ export function StudentEventDetail({
         <CapacityMeter confirmed={confirmed} capacity={event.capacity} waitlist={waitlist} />
 
         {registration ? (
-          <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+          <div className="flex flex-col items-start gap-3 rounded-lg border bg-card p-4">
             <div className="flex flex-wrap items-center gap-2">
               <RegistrationStatusBadge status={registration.status} />
               {waitlistPosition && (
                 <span className="font-mono text-xs text-muted-foreground">#{waitlistPosition} in line</span>
               )}
             </div>
-            <Button variant="outline" onClick={onCancel} disabled={busy || isCancelled}>
+            <Button
+              variant="outline"
+              onClick={onCancel}
+              disabled={busy || isCancelled}
+              className="w-fit justify-center px-6"
+            >
               {isCancelled ? "Registration locked" : busy ? "Cancelling..." : "Cancel registration"}
             </Button>
           </div>
         ) : (
-          <Button onClick={onRegister} disabled={busy || isCancelled}>
+          <Button onClick={onRegister} disabled={busy || isCancelled} className="w-fit justify-center px-6">
             {isCancelled ? "Cancelled" : busy ? "Working..." : isFull ? "Join waitlist" : "Register"}
           </Button>
         )}

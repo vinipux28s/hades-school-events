@@ -63,11 +63,10 @@ export function MyRegistrations() {
 
   if (!currentUser) return null
 
-  const onCancel = async (id: string, title: string) => {
+  const onCancel = async (id: string) => {
     setActionId(id)
     try {
       await cancelRegistration(id)
-      toast.success(`Registration for "${title}" cancelled.`)
     } catch (err) {
       if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
       else toast.error("Could not cancel.")
@@ -262,7 +261,7 @@ export function MyRegistrations() {
           description="You will lose your current confirmed seat or waitlist position."
           confirmLabel={actionId === cancellingRegistration.id ? "Cancelling..." : "Cancel registration"}
           destructive
-          onConfirm={() => void onCancel(cancellingRegistration.id, cancellingRegistration.title)}
+          onConfirm={() => void onCancel(cancellingRegistration.id)}
         />
       )}
     </div>

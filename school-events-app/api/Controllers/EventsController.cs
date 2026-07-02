@@ -549,12 +549,29 @@ public sealed class EventsController(
             return BadRequest(imageValidationProblem);
         }
 
-        schoolEvent.Title = request.Title.Trim();
-        schoolEvent.Description = request.Description.Trim();
-        schoolEvent.Category = request.Category.Trim();
+        var normalizedTitle = request.Title.Trim();
+        var normalizedDescription = request.Description.Trim();
+        var normalizedCategory = request.Category.Trim();
+        var normalizedLocation = NormalizeOptionalValue(request.Location);
+        var publishedEventLogisticsChanged =
+            schoolEvent.Status == EventStatus.Published
+            && request.Status == EventStatus.Published
+            && HasPublishedEventLogisticsChanged(
+                schoolEvent,
+                normalizedTitle,
+                normalizedDescription,
+                normalizedCategory,
+                request.StartsAtUtc,
+                request.EndsAtUtc,
+                normalizedLocation,
+                request.Capacity);
+
+        schoolEvent.Title = normalizedTitle;
+        schoolEvent.Description = normalizedDescription;
+        schoolEvent.Category = normalizedCategory;
         schoolEvent.StartsAtUtc = request.StartsAtUtc;
         schoolEvent.EndsAtUtc = request.EndsAtUtc;
-        schoolEvent.Location = NormalizeOptionalValue(request.Location);
+        schoolEvent.Location = normalizedLocation;
         schoolEvent.Capacity = request.Capacity;
         schoolEvent.Status = request.Status;
         schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
@@ -563,6 +580,11 @@ public sealed class EventsController(
 
         await _dbContext.SaveChangesAsync(cancellationToken);
         await DeleteImagesAsync(removedPublicIds, cancellationToken);
+
+        if (publishedEventLogisticsChanged)
+        {
+            await EnqueueEventUpdatedNotificationAsync(schoolEvent, cancellationToken);
+        }
 
         return Ok(ToEventResponse(schoolEvent));
     }
@@ -964,5 +986,48 @@ public sealed class EventsController(
                     location = schoolEvent.Location
                 }),
             cancellationToken);
+    }
+
+    private async Task EnqueueEventUpdatedNotificationAsync(
+        SchoolEvent schoolEvent,
+        CancellationToken cancellationToken)
+    {
+        await _notificationOutbox.EnqueueAsync(
+            new OutboxNotificationRequest(
+                NotificationJobType.EventUpdated,
+                $"Event details updated for {schoolEvent.Title}",
+                $"The organizer updated the schedule or location for {schoolEvent.Title}. Review the latest event details.",
+                $"event:{schoolEvent.Id}:updated:{schoolEvent.UpdatedAtUtc.ToUnixTimeMilliseconds()}",
+                EventId: schoolEvent.Id,
+                Payload: new
+                {
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    endsAtUtc = schoolEvent.EndsAtUtc,
+                    location = schoolEvent.Location,
+                    category = schoolEvent.Category,
+                    capacity = schoolEvent.Capacity,
+                    updatedAtUtc = schoolEvent.UpdatedAtUtc
+                }),
+            cancellationToken);
+    }
+
+    private static bool HasPublishedEventLogisticsChanged(
+        SchoolEvent schoolEvent,
+        string title,
+        string description,
+        string category,
+        DateTimeOffset startsAtUtc,
+        DateTimeOffset endsAtUtc,
+        string? location,
+        int capacity)
+    {
+        return schoolEvent.Title != title
+            || schoolEvent.Description != description
+            || schoolEvent.Category != category
+            || schoolEvent.StartsAtUtc != startsAtUtc
+            || schoolEvent.EndsAtUtc != endsAtUtc
+            || schoolEvent.Location != location
+            || schoolEvent.Capacity != capacity;
     }
 }

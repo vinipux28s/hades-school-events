@@ -84,6 +84,7 @@ export type JobType =
   | "RegistrationCancelled"
   | "WaitlistPromoted"
   | "EventPublished"
+  | "EventUpdated"
   | "EventCancelled"
   | "OrganizerRegistrationAlert"
 
@@ -123,6 +124,7 @@ export type NotificationType =
   | "RegistrationCancelled"
   | "WaitlistPromoted"
   | "EventPublished"
+  | "EventUpdated"
   | "EventCancelled"
   | "EventReminder"
   | "OrganizerMilestone"

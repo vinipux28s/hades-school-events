@@ -14,5 +14,6 @@ public enum NotificationJobType
     UserRoleDemoted = 10,
     WaitlistPositionChanged = 11,
     UserRegistered = 12,
-    OrganizerRegistrationAlert = 13
+    OrganizerRegistrationAlert = 13,
+    EventUpdated = 14
 }

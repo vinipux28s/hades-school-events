@@ -104,7 +104,6 @@ export function StudentEventPage() {
     setActionId(registration.id)
     try {
       await cancelRegistration(registration.id)
-      toast.success(`Registration for "${event.title}" cancelled.`)
     } catch (err) {
       if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
       else toast.error("Could not cancel.")

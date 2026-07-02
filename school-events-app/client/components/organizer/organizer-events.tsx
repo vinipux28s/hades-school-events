@@ -96,7 +96,6 @@ export function OrganizerEvents() {
     setActionId(event.id)
     try {
       await publishEvent(event.id)
-      toast.success(`"${event.title}" is now published.`)
     } catch (err) {
       if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
       else toast.error("Could not publish.")
@@ -264,16 +263,18 @@ export function OrganizerEvents() {
                 onClose={() => setIsPreviewOpen(false)}
                 actionSlot={
                   <>
+                    {selectedEvent.status !== "CANCELLED" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate(`/events/new?event=${selectedEvent.id}`)}
+                      >
+                        <Pencil data-icon="inline-start" />
+                        Edit
+                      </Button>
+                    )}
                     {selectedEvent.status === "DRAFT" && (
                       <>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => navigate(`/events/new?event=${selectedEvent.id}`)}
-                        >
-                          <Pencil data-icon="inline-start" />
-                          Edit
-                        </Button>
                         <Button
                           size="sm"
                           onClick={() => setPublishing(selectedEvent)}

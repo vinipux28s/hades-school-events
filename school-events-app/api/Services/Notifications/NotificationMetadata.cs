@@ -13,6 +13,7 @@ public static class NotificationMetadata
             NotificationJobType.WaitlistPromoted => "rocket",
             NotificationJobType.UserRoleDemoted => "shield-alert",
             NotificationJobType.EventCancelled => "calendar-x",
+            NotificationJobType.EventUpdated => "calendar-sync",
             NotificationJobType.EventReminder => "bell",
             NotificationJobType.OrganizerRegistrationAlert => "user-round-plus",
             NotificationJobType.OrganizerMilestone => "chart-spline",

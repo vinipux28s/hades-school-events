@@ -42,6 +42,7 @@ export function StudentCatalog() {
   const [selectedEventId, setSelectedEventId] = useState("")
   const [isPreviewOpen, setIsPreviewOpen] = useState(true)
   const [isWideLayout, setIsWideLayout] = useState(false)
+  const [showNewEventsBanner, setShowNewEventsBanner] = useState(false)
   const [registeringEvent, setRegisteringEvent] = useState<SchoolEvent | null>(null)
   const [cancellingRegistration, setCancellingRegistration] = useState<{ id: string; title: string } | null>(null)
   const [retainedCancelledEventIds, setRetainedCancelledEventIds] = useState<string[]>([])
@@ -105,6 +106,10 @@ export function StudentCatalog() {
   }, [events])
 
   useEffect(() => {
+    setShowNewEventsBanner(pendingPublishedEvents.length > 0)
+  }, [pendingPublishedEvents.length])
+
+  useEffect(() => {
     if (!registeringEvent) {
       return
     }
@@ -152,17 +157,28 @@ export function StudentCatalog() {
     navigate(`/dashboard/browse?event=${eventId}`)
   }
 
-  const onCancel = async (registrationId: string, title: string) => {
+  const onCancel = async (registrationId: string) => {
     setActionId(registrationId)
     try {
       await cancelRegistration(registrationId)
-      toast.success(`Registration for "${title}" cancelled.`)
     } catch (err) {
       if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
       else toast.error("Could not cancel.")
     } finally {
       setActionId("")
       setCancellingRegistration(null)
+    }
+  }
+
+  const handleLoadNewEvents = async () => {
+    revealPendingPublishedEvents()
+    setShowNewEventsBanner(false)
+
+    try {
+      await refreshEvents()
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
+      else toast.error("Could not refresh events.")
     }
   }
 
@@ -175,14 +191,15 @@ export function StudentCatalog() {
         </p>
       </div>
 
-      {pendingPublishedEvents.length > 0 && (
-        <div className="sticky top-20 z-20 flex justify-center">
+      {showNewEventsBanner && (
+        <div className="fixed left-1/2 top-6 z-50 -translate-x-1/2">
           <button
             type="button"
-            onClick={revealPendingPublishedEvents}
-            className="rounded-full border border-cyan-300/40 bg-cyan-500 px-5 py-2.5 text-sm font-semibold text-cyan-950 shadow-lg shadow-cyan-500/20 transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-xl animate-pulse"
+            onClick={() => void handleLoadNewEvents()}
+            className="flex items-center gap-2 rounded-full border border-orange-500/50 bg-neutral-900 px-6 py-2 text-sm font-medium text-white shadow-xl transition-all hover:bg-neutral-800"
           >
-            ✨ New events have been posted. Click to view.
+            <span className="size-2 rounded-full bg-orange-400 shadow-[0_0_12px_rgba(251,146,60,0.8)]" aria-hidden="true" />
+            <span>New events have been posted. Click to view.</span>
           </button>
         </div>
       )}
@@ -382,7 +399,7 @@ export function StudentCatalog() {
           description="You will lose your current confirmed seat or waitlist position."
           confirmLabel={actionId === cancellingRegistration.id ? "Cancelling..." : "Cancel registration"}
           destructive
-          onConfirm={() => void onCancel(cancellingRegistration.id, cancellingRegistration.title)}
+          onConfirm={() => void onCancel(cancellingRegistration.id)}
         />
       )}
     </div>

@@ -58,6 +58,13 @@ const NOTIFICATION_PRESENTATION: Record<NotificationType, NotificationPresentati
     badgeClassName: "border-cyan-400/30 bg-cyan-400/10 text-cyan-100",
     iconClassName: "text-cyan-200",
   },
+  EventUpdated: {
+    icon: BellRing,
+    label: "Event updated",
+    accentClassName: "bg-blue-500",
+    badgeClassName: "border-blue-400/30 bg-blue-400/10 text-blue-100",
+    iconClassName: "text-blue-200",
+  },
   EventCancelled: {
     icon: CalendarX2,
     label: "Event cancelled",

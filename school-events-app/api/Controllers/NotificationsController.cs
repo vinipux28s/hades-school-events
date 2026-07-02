@@ -26,6 +26,7 @@ public sealed class NotificationsController(
 {
     private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(180);
+    private const string NotificationHistoryEventName = "notification_history";
 
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
@@ -243,11 +244,10 @@ public sealed class NotificationsController(
             _ = ForwardRedisMessageAsync(userId, telemetryChannelName, message, writeLock, streamCancellationToken);
         };
 
-        await WriteEventAsync("connected", new { connectedAtUtc = _timeProvider.GetUtcNow() }, writeLock, streamCancellationToken);
-        await FlushUnreadMessagesAsync(userId, writeLock, streamCancellationToken);
-
         await _subscriber.SubscribeAsync(userChannel, userHandler);
         await _subscriber.SubscribeAsync(telemetryChannel, telemetryHandler);
+        await WriteEventAsync("connected", new { connectedAtUtc = _timeProvider.GetUtcNow() }, writeLock, streamCancellationToken);
+        await FlushUnreadMessagesAsync(userId, writeLock, streamCancellationToken);
 
         try
         {
@@ -326,14 +326,11 @@ public sealed class NotificationsController(
 
         _logger.LogDebug("FlushUnreadMessagesAsync: found {Count} unread messages for user {UserId}", messages.Count, userId);
 
-        foreach (var message in messages)
-        {
-            await WriteEventAsync(
-                RealtimeEventNames.Notification,
-                CreateNotificationPayloadJson(message),
-                writeLock,
-                cancellationToken);
-        }
+        await WriteEventAsync(
+            NotificationHistoryEventName,
+            messages.Select(CreateNotificationPayload).ToList(),
+            writeLock,
+            cancellationToken);
     }
 
     private async Task<UserNotificationPreference?> GetOrCreatePreferenceAsync(
@@ -429,9 +426,9 @@ public sealed class NotificationsController(
         return !string.IsNullOrWhiteSpace(eventName);
     }
 
-    private static string CreateNotificationPayloadJson(NotificationInboxMessage message)
+    private static object CreateNotificationPayload(NotificationInboxMessage message)
     {
-        var payload = new
+        return new
         {
             id = message.Id,
             jobId = message.JobId,
@@ -442,8 +439,6 @@ public sealed class NotificationsController(
             createdAtUtc = message.CreatedAtUtc,
             readAtUtc = message.ReadAtUtc
         };
-
-        return JsonSerializer.Serialize(payload, StreamJsonOptions);
     }
 
     private Guid GetAuthenticatedUserId()

@@ -21,16 +21,29 @@ public sealed class Worker(
     TimeProvider timeProvider,
     IConnectionMultiplexer? redisConnection = null) : BackgroundService
 {
+    private const int PendingJobBatchSize = 50;
+    private const string OutboxInsertedChannel = "outbox_inserted";
+    private const string LegacyNotificationJobInsertedChannel = "notification_job_inserted";
     private static readonly TimeSpan RecoverySweepInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ReminderInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan OrganizerStatsInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan StaleProcessingWindow = TimeSpan.FromMinutes(10);
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly string[] OutboxListenChannels = new[]
+    {
+        OutboxInsertedChannel,
+        LegacyNotificationJobInsertedChannel
+    };
     private readonly string? _connectionString = configuration.GetConnectionString("DefaultConnection");
     private readonly SemaphoreSlim _processLock = new(1, 1);
     private readonly IEmailSender _emailSender = emailSender;
     private readonly IOptionsMonitor<AppOptions> _appOptions = appOptions;
-    private readonly Channel<bool> _pendingJobSignals = Channel.CreateUnbounded<bool>();
+    private readonly Channel<bool> _pendingJobSignals = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
+    {
+        SingleReader = true,
+        SingleWriter = false,
+        FullMode = BoundedChannelFullMode.DropOldest
+    });
     private readonly ISubscriber? _redisSubscriber = redisConnection?.GetSubscriber();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -42,7 +55,7 @@ public sealed class Worker(
         }
 
         logger.LogInformation("Notification worker started.");
-        _pendingJobSignals.Writer.TryWrite(true);
+        SignalPendingJobProcessing();
         var listenTask = Task.Factory.StartNew(
             () => ListenForOutboxNotificationsAsync(stoppingToken),
             stoppingToken,
@@ -65,8 +78,9 @@ public sealed class Worker(
                 await using var connection = new NpgsqlConnection(_connectionString);
                 await connection.OpenAsync(stoppingToken);
 
-                await using (var command = new NpgsqlCommand("LISTEN notification_job_inserted;", connection))
+                foreach (var channelName in OutboxListenChannels)
                 {
+                    await using var command = new NpgsqlCommand($"LISTEN {channelName};", connection);
                     await command.ExecuteNonQueryAsync(stoppingToken);
                 }
 
@@ -76,9 +90,10 @@ public sealed class Worker(
                         "PostgreSQL wake-up trigger received on channel {Channel}. Notification job row signature {RowSignature}",
                         args.Channel,
                         args.Payload);
-                    if (args.Channel == "notification_job_inserted")
+                    if (args.Channel == OutboxInsertedChannel
+                        || args.Channel == LegacyNotificationJobInsertedChannel)
                     {
-                        _pendingJobSignals.Writer.TryWrite(true);
+                        SignalPendingJobProcessing();
                     }
                 };
 
@@ -104,9 +119,19 @@ public sealed class Worker(
         while (!stoppingToken.IsCancellationRequested)
         {
             await _pendingJobSignals.Reader.ReadAsync(stoppingToken);
-            await ProcessPendingOutboxJobsAsync(stoppingToken);
-            while (_pendingJobSignals.Reader.TryRead(out _))
+            while (!stoppingToken.IsCancellationRequested)
             {
+                var processedCount = await ProcessPendingOutboxJobsAsync(stoppingToken);
+                var sawAdditionalSignal = false;
+                while (_pendingJobSignals.Reader.TryRead(out _))
+                {
+                    sawAdditionalSignal = true;
+                }
+
+                if (processedCount < PendingJobBatchSize && !sawAdditionalSignal)
+                {
+                    break;
+                }
             }
         }
     }
@@ -116,8 +141,13 @@ public sealed class Worker(
         while (!stoppingToken.IsCancellationRequested)
         {
             await Task.Delay(RecoverySweepInterval, stoppingToken);
-            _pendingJobSignals.Writer.TryWrite(true);
+            SignalPendingJobProcessing();
         }
+    }
+
+    private void SignalPendingJobProcessing()
+    {
+        _pendingJobSignals.Writer.TryWrite(true);
     }
 
     private async Task RunReminderSweepAsync(CancellationToken stoppingToken)
@@ -210,11 +240,11 @@ public sealed class Worker(
         
     }
 
-    private async Task ProcessPendingOutboxJobsAsync(CancellationToken cancellationToken)
+    private async Task<int> ProcessPendingOutboxJobsAsync(CancellationToken cancellationToken)
     {
         if (!await _processLock.WaitAsync(0, cancellationToken))
         {
-            return;
+            return 0;
         }
 
         try
@@ -230,7 +260,7 @@ public sealed class Worker(
                         && job.LockedAtUtc != null
                         && job.LockedAtUtc <= staleLockBeforeUtc))
                 .OrderBy(job => job.CreatedAtUtc)
-                .Take(50)
+                .Take(PendingJobBatchSize)
                 .ToListAsync(cancellationToken);
 
             logger.LogDebug("Processing {Count} pending notification jobs", jobs.Count);
@@ -239,6 +269,8 @@ public sealed class Worker(
                 logger.LogDebug("Processing job {JobId} Type={Type} Status={Status} Attempts={Attempts}", job.Id, job.Type, job.Status, job.Attempts);
                 await ProcessJobAsync(dbContext, job, cancellationToken);
             }
+
+            return jobs.Count;
         }
         finally
         {
@@ -261,10 +293,15 @@ public sealed class Worker(
 
         try
         {
-            if (job.Type == NotificationJobType.EventCancelled && job.EventId.HasValue)
+            if ((job.Type is NotificationJobType.EventCancelled or NotificationJobType.EventUpdated)
+                && job.EventId.HasValue)
             {
-                logger.LogDebug("Job {JobId} is an EventCancelled fan-out; starting fan-out to recipients.", job.Id);
-                await FanOutEventCancellationAsync(dbContext, job, cancellationToken);
+                logger.LogDebug("Job {JobId} is an {Type} fan-out; starting fan-out to recipients.", job.Id, job.Type);
+                await FanOutEventNotificationAsync(
+                    dbContext,
+                    job,
+                    includeSourceUser: job.Type == NotificationJobType.EventCancelled,
+                    cancellationToken);
             }
             else if (job.UserId.HasValue)
             {
@@ -544,9 +581,10 @@ public sealed class Worker(
         };
     }
 
-    private async Task FanOutEventCancellationAsync(
+    private async Task FanOutEventNotificationAsync(
         SchoolEventsDbContext dbContext,
         NotificationJob job,
+        bool includeSourceUser,
         CancellationToken cancellationToken)
     {
         var recipientIds = await dbContext.Bookings
@@ -557,7 +595,7 @@ public sealed class Worker(
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        if (job.UserId.HasValue)
+        if (includeSourceUser && job.UserId.HasValue)
         {
             recipientIds.Add(job.UserId.Value);
         }
@@ -577,8 +615,9 @@ public sealed class Worker(
         logger.LogDebug("DeliverToUserAsync: job {JobId} to user {UserId} type {Type}", job.Id, userId, job.Type);
         var preference = await GetOrCreatePreferenceAsync(dbContext, userId, cancellationToken);
         var forceSecurityNotice = job.Type == NotificationJobType.UserRoleDemoted;
+        var forceEmailDelivery = ShouldForceEmail(job.Type);
         var forceInAppDelivery = ShouldForceInApp(job.Type);
-        var sendEmail = ShouldSendEmail(job.Type) && preference.EmailEnabled;
+        var sendEmail = forceEmailDelivery || (ShouldSendEmail(job.Type) && preference.EmailEnabled);
         var deliverInApp = forceSecurityNotice || forceInAppDelivery || preference.PushEnabled;
 
         NotificationInboxMessage? inboxMessage = null;
@@ -704,6 +743,14 @@ public sealed class Worker(
                     dbContext,
                     job.EventId.Value,
                     RealtimeEventNames.EventPublished,
+                    cancellationToken);
+                break;
+
+            case NotificationJobType.EventUpdated:
+                await PublishEventSnapshotAsync(
+                    dbContext,
+                    job.EventId.Value,
+                    RealtimeEventNames.EventUpdated,
                     cancellationToken);
                 break;
 
@@ -840,13 +887,24 @@ public sealed class Worker(
             or NotificationJobType.OrganizerStatsDigest
             or NotificationJobType.OrganizerMilestone
             or NotificationJobType.EventReminder
+            or NotificationJobType.EventUpdated
             or NotificationJobType.EventCancelled
             or NotificationJobType.UserRegistered;
     }
 
+    private static bool ShouldForceEmail(NotificationJobType jobType)
+    {
+        return jobType is NotificationJobType.EventUpdated
+            or NotificationJobType.EventCancelled
+            or NotificationJobType.WaitlistPromoted;
+    }
+
     private static bool ShouldForceInApp(NotificationJobType jobType)
     {
-        return jobType is NotificationJobType.EventCancelled or NotificationJobType.OrganizerRegistrationAlert;
+        return jobType is NotificationJobType.EventCancelled
+            or NotificationJobType.EventUpdated
+            or NotificationJobType.WaitlistPromoted
+            or NotificationJobType.OrganizerRegistrationAlert;
     }
 
     private static Task<bool> HasDeliveryLogAsync(

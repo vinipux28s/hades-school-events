@@ -82,7 +82,7 @@ export function OrganizerEventDetail({
             </div>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
+          <div className="flex flex-col gap-4">
             <section className="flex flex-col gap-2">
               <h3 className="text-sm font-semibold">Confirmed registrations</h3>
               {confirmed.length === 0 ? (

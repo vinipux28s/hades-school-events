@@ -150,7 +150,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     clearAuth()
     setAuth(emptyAuthState)
     setPendingPublishedEvents([])
-    setState((current) => ({ ...current, registrations: [], users: [] }))
+    setState((current) => ({ ...current, registrations: [], users: [], notifications: [] }))
     navigate("/login?reason=session-expired")
   }, [navigate])
 
@@ -369,6 +369,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!ready || !auth.token) {
       setNotificationStatus("idle")
       setNotificationPreferences(null)
+      setState((current) => (current.notifications.length === 0 ? current : { ...current, notifications: [] }))
       return
     }
 
@@ -457,7 +458,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     clearAuth()
     setAuth(emptyAuthState)
     setPendingPublishedEvents([])
-    setState((current) => ({ ...current, registrations: [], users: [] }))
+    setState((current) => ({ ...current, registrations: [], users: [], notifications: [] }))
     navigate("/")
   }, [navigate])
 
@@ -765,6 +766,7 @@ function useNotificationStream({
     })
     const stream = new EventSource(streamUrl)
     streamRef.current = stream
+    recentNotificationKeysRef.current.clear()
     setNotificationStatus("reconnecting")
     console.debug("SSE connection state", {
       status: "RECONNECTING",
@@ -821,19 +823,14 @@ function useNotificationStream({
       }
 
       setState((current) => {
-        const nextEvents = applyEventUpdateFromNotification(current.events, notification)
-        const nextNotifications = mergeNotifications(current.notifications, [notification])
+        const nextState = applyNotificationBatchToState(current, [notification])
         console.debug("SSE local state mutation complete", {
           mutation: "notification_merge",
           notificationId: notification.id,
-          notificationCount: nextNotifications.length,
-          eventCount: nextEvents.length,
+          notificationCount: nextState.notifications.length,
+          eventCount: nextState.events.length,
         })
-        return {
-          ...current,
-          events: nextEvents,
-          notifications: nextNotifications,
-        }
+        return nextState
       })
 
       try {
@@ -890,6 +887,38 @@ function useNotificationStream({
       }
 
       toast(notification.subject, { description: notification.body })
+    }
+
+    const handleNotificationHistory = (event: Event) => {
+      if (streamRef.current !== stream) return
+      debugStreamEvent(event)
+
+      try {
+        const payload = JSON.parse((event as MessageEvent<string>).data) as unknown
+        if (!Array.isArray(payload)) {
+          return
+        }
+
+        const notifications = payload.flatMap((entry) =>
+          entry && typeof entry === "object" && !Array.isArray(entry)
+            ? [normalizeStreamNotification(entry as Record<string, unknown>)]
+            : [],
+        )
+
+        notifications.forEach((notification) => rememberNotification(recentNotificationKeysRef.current, notification))
+
+        setState((current) => {
+          const nextState = applyNotificationBatchToState(current, notifications)
+          console.debug("SSE local state mutation complete", {
+            mutation: "notification_history_merge",
+            notificationCount: nextState.notifications.length,
+            eventCount: nextState.events.length,
+          })
+          return nextState
+        })
+      } catch (err) {
+        console.debug("Failed to apply notification history", err)
+      }
     }
 
     const handleEventCountersUpdated = (event: Event) => {
@@ -1041,8 +1070,10 @@ function useNotificationStream({
 
     stream.addEventListener("connected", markConnected)
     stream.addEventListener("ping", handlePing)
+    stream.addEventListener("notification_history", handleNotificationHistory)
     stream.addEventListener("notification", handleNotification)
     stream.addEventListener("EVENT_PUBLISHED", handleEventLifecycle)
+    stream.addEventListener("EVENT_UPDATED", handleEventLifecycle)
     stream.addEventListener("EVENT_CANCELLED", handleEventLifecycle)
     stream.addEventListener("EVENT_STATS_CHANGED", handleEventCountersUpdated)
     stream.addEventListener("event_counters_updated", handleEventCountersUpdated)
@@ -1051,8 +1082,10 @@ function useNotificationStream({
     return () => {
       stream.removeEventListener("connected", markConnected)
       stream.removeEventListener("ping", handlePing)
+      stream.removeEventListener("notification_history", handleNotificationHistory)
       stream.removeEventListener("notification", handleNotification)
       stream.removeEventListener("EVENT_PUBLISHED", handleEventLifecycle)
+      stream.removeEventListener("EVENT_UPDATED", handleEventLifecycle)
       stream.removeEventListener("EVENT_CANCELLED", handleEventLifecycle)
       stream.removeEventListener("EVENT_STATS_CHANGED", handleEventCountersUpdated)
       stream.removeEventListener("event_counters_updated", handleEventCountersUpdated)
@@ -1250,13 +1283,23 @@ function mergeNotifications(existing: NotificationMessage[], incoming: Notificat
   return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
-function shouldProcessNotification(cache: Map<string, number>, notification: NotificationMessage) {
-  const now = Date.now()
-  for (const [key, timestamp] of cache.entries()) {
-    if (now - timestamp > 3000) {
-      cache.delete(key)
-    }
+function applyNotificationBatchToState(current: DBState, incoming: NotificationMessage[]) {
+  if (incoming.length === 0) {
+    return current
   }
+
+  const nextEvents = incoming.reduce((events, notification) => applyEventUpdateFromNotification(events, notification), current.events)
+  const nextNotifications = mergeNotifications(current.notifications, incoming)
+
+  return {
+    ...current,
+    events: nextEvents,
+    notifications: nextNotifications,
+  }
+}
+
+function shouldProcessNotification(cache: Map<string, number>, notification: NotificationMessage) {
+  const now = pruneNotificationCache(cache)
 
   const key = createNotificationDedupKey(notification)
   const lastSeenAt = cache.get(key)
@@ -1266,6 +1309,22 @@ function shouldProcessNotification(cache: Map<string, number>, notification: Not
 
   cache.set(key, now)
   return true
+}
+
+function rememberNotification(cache: Map<string, number>, notification: NotificationMessage) {
+  const now = pruneNotificationCache(cache)
+  cache.set(createNotificationDedupKey(notification), now)
+}
+
+function pruneNotificationCache(cache: Map<string, number>) {
+  const now = Date.now()
+  for (const [key, timestamp] of cache.entries()) {
+    if (now - timestamp > 3000) {
+      cache.delete(key)
+    }
+  }
+
+  return now
 }
 
 function createNotificationDedupKey(notification: NotificationMessage) {
@@ -1307,13 +1366,19 @@ function applyEventUpdateFromNotification(events: SchoolEvent[], notification: N
           : event.status
     const nextTitle = extractPayloadString(notification.payload, "eventTitle") || event.title
     const nextStartsAt = extractPayloadString(notification.payload, "startsAtUtc") || event.startsAt
+    const nextEndsAt = extractPayloadString(notification.payload, "endsAtUtc") || event.endsAt
     const nextLocation = extractPayloadString(notification.payload, "location") || event.location
+    const nextCategory = extractPayloadString(notification.payload, "category") || event.category
+    const nextCapacity = extractPayloadNumber(notification.payload, "capacity") ?? event.capacity
 
     if (
       nextStatus === event.status &&
       nextTitle === event.title &&
       nextStartsAt === event.startsAt &&
-      nextLocation === event.location
+      nextEndsAt === event.endsAt &&
+      nextLocation === event.location &&
+      nextCategory === event.category &&
+      nextCapacity === event.capacity
     ) {
       return event
     }
@@ -1323,7 +1388,10 @@ function applyEventUpdateFromNotification(events: SchoolEvent[], notification: N
       ...event,
       title: nextTitle,
       startsAt: nextStartsAt,
+      endsAt: nextEndsAt,
       location: nextLocation,
+      category: nextCategory,
+      capacity: nextCapacity,
       status: nextStatus,
     } satisfies SchoolEvent
 
@@ -1352,6 +1420,37 @@ function extractPayloadString(payload: Record<string, unknown>, key: string) {
     const nestedValue = (nested as Record<string, unknown>)[key]
     if (typeof nestedValue === "string" && nestedValue.length > 0) {
       return nestedValue
+    }
+  }
+
+  return null
+}
+
+function extractPayloadNumber(payload: Record<string, unknown>, key: string) {
+  const direct = payload[key]
+  if (typeof direct === "number" && Number.isFinite(direct)) {
+    return direct
+  }
+
+  if (typeof direct === "string" && direct.trim().length > 0) {
+    const parsed = Number(direct)
+    if (Number.isFinite(parsed)) {
+      return parsed
+    }
+  }
+
+  const nested = payload.data
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    const nestedValue = (nested as Record<string, unknown>)[key]
+    if (typeof nestedValue === "number" && Number.isFinite(nestedValue)) {
+      return nestedValue
+    }
+
+    if (typeof nestedValue === "string" && nestedValue.trim().length > 0) {
+      const parsed = Number(nestedValue)
+      if (Number.isFinite(parsed)) {
+        return parsed
+      }
     }
   }
 
