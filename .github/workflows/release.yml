@@ -159,12 +159,52 @@ jobs:
             -nocrypt
 
           # 2. Find the arm64-v8a release APK, align it, then sign it with V2/V3 enabled.
-          APK_DIR="school-events-app/client/src-tauri/gen/android/app/build/outputs/apk"
-          UNSIGNED_APK="$(find "$APK_DIR" -type f -name 'app-arm64-v8a-release*.apk' | grep -v -- '-signed\.apk$' | grep -v -- '-aligned\.apk$' | head -n 1)"
+          APK_ROOT="school-events-app/client/src-tauri/gen/android/app/build/outputs/apk"
+          UNSIGNED_APK=""
+
+          for candidate in \
+            "$APK_ROOT/arm64-v8a/release/app-arm64-v8a-release-unsigned.apk" \
+            "$APK_ROOT/arm64-v8a/release/app-arm64-v8a-release.apk" \
+            "$APK_ROOT/release/app-arm64-v8a-release-unsigned.apk" \
+            "$APK_ROOT/universal/release/app-universal-release-unsigned.apk"
+          do
+            if [ -f "$candidate" ]; then
+              UNSIGNED_APK="$candidate"
+              break
+            fi
+          done
+
           if [ -z "$UNSIGNED_APK" ]; then
-            echo "No arm64-v8a release APK found under $APK_DIR"
+            mapfile -t APK_CANDIDATES < <(find "$APK_ROOT" -type f -name '*.apk' ! -name '*-signed.apk' ! -name '*-aligned.apk' 2>/dev/null | sort || true)
+            for candidate in "${APK_CANDIDATES[@]}"; do
+              case "$candidate" in
+                *arm64-v8a*release*)
+                  UNSIGNED_APK="$candidate"
+                  break
+                  ;;
+              esac
+            done
+          fi
+
+          if [ -z "$UNSIGNED_APK" ] && [ "${#APK_CANDIDATES[@]:-0}" -gt 0 ]; then
+            for candidate in "${APK_CANDIDATES[@]}"; do
+              case "$candidate" in
+                *release*)
+                  UNSIGNED_APK="$candidate"
+                  break
+                  ;;
+              esac
+            done
+          fi
+
+          if [ -z "$UNSIGNED_APK" ]; then
+            echo "No unsigned release APK found under $APK_ROOT"
+            echo "Discovered APK files:"
+            find "$APK_ROOT" -type f -name '*.apk' 2>/dev/null || echo "(none)"
             exit 1
           fi
+
+          echo "Using unsigned APK: $UNSIGNED_APK"
 
           ALIGNED_APK="${UNSIGNED_APK%.apk}-aligned.apk"
           SIGNED_APK="${UNSIGNED_APK%.apk}-signed.apk"
