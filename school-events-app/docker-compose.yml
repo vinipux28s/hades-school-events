@@ -18,7 +18,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      - Redis__ConnectionString=school-events-redis:6379,abortConnect=false
+      - Redis__ConnectionString=redis:6379,abortConnect=false
     networks:
       - school-events-net
       - shared-network
@@ -33,7 +33,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      - Redis__ConnectionString=school-events-redis:6379,abortConnect=false
+      - Redis__ConnectionString=redis:6379,abortConnect=false
     networks:
       - school-events-net
       - shared-network
