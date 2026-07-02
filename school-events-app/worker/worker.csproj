@@ -19,4 +19,10 @@
   <ItemGroup>
     <ProjectReference Include="..\shared\shared.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Assets\Hades_White_Logo.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
 </Project>

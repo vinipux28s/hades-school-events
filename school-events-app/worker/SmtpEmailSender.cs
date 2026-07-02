@@ -3,13 +3,13 @@ using api.Data.Entities;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Options;
 using MimeKit;
 
 namespace worker;
 
 public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : IEmailSender
 {
+    private const string LogoContentId = "logo_img";
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IOptionsMonitor<SmtpOptions> _smtpOptions = smtpOptions;
 
@@ -32,11 +32,22 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
             string.IsNullOrWhiteSpace(recipient.DisplayName) ? recipient.Email : recipient.DisplayName,
             recipient.Email));
         message.Subject = job.Subject;
+        var logoPath = TryResolveLogoPath();
 
         var bodyBuilder = new BodyBuilder
         {
-            HtmlBody = BuildHtmlBody(job, recipient, inboxMessageId, clientBaseUrl)
+            HtmlBody = BuildHtmlBody(job, recipient, inboxMessageId, clientBaseUrl, logoPath)
         };
+
+        if (logoPath is not null)
+        {
+            var logo = bodyBuilder.LinkedResources.Add(logoPath);
+            logo.ContentId = LogoContentId;
+            logo.ContentType.MediaType = "image";
+            logo.ContentType.MediaSubtype = "png";
+            logo.ContentDisposition = new ContentDisposition(ContentDisposition.Inline);
+        }
+
         message.Body = bodyBuilder.ToMessageBody();
 
         using var client = new SmtpClient();
@@ -46,13 +57,21 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
         await client.DisconnectAsync(true, cancellationToken);
     }
 
-    private static string BuildHtmlBody(NotificationJob job, User recipient, Guid inboxMessageId, string clientBaseUrl)
+    private static string BuildHtmlBody(
+        NotificationJob job,
+        User recipient,
+        Guid inboxMessageId,
+        string clientBaseUrl,
+        string? logoPath)
     {
         var details = TryExtractDetails(job.PayloadJson);
         var eventTitle = details.TryGetValue("eventTitle", out var title) ? title : null;
         var startsAt = details.TryGetValue("startsAtUtc", out var startsAtUtc) ? startsAtUtc : null;
         var location = details.TryGetValue("location", out var locationValue) ? locationValue : null;
         var notificationUrl = $"{clientBaseUrl}/dashboard/activity/notification?id={inboxMessageId}";
+        var logoMarkup = logoPath is null
+            ? """<div style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;">Hades Events Center</div>"""
+            : $"""<img src="cid:{LogoContentId}" alt="Hades" style="display:block;height:44px;width:auto;" />""";
 
         return $"""
         <!DOCTYPE html>
@@ -64,7 +83,7 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
                 <table role="presentation" width="640" cellspacing="0" cellpadding="0" style="max-width:640px;background:#ffffff;border-collapse:collapse;border:1px solid #e5ded3;">
                   <tr>
                     <td style="padding:24px 28px;background:#153448;color:#ffffff;">
-                      <div style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;">Hades Events Center</div>
+                      {logoMarkup}
                       <div style="margin-top:10px;font-size:28px;font-weight:700;">{EscapeHtml(job.Subject)}</div>
                     </td>
                   </tr>
@@ -85,6 +104,12 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
         </body>
         </html>
         """;
+    }
+
+    private static string? TryResolveLogoPath()
+    {
+        var logoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Hades_White_Logo.png");
+        return File.Exists(logoPath) ? logoPath : null;
     }
 
     private static Dictionary<string, string> TryExtractDetails(string payloadJson)
