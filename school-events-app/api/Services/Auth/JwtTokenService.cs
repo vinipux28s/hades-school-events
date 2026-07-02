@@ -28,7 +28,8 @@ public sealed class JwtTokenService(
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(JwtRegisteredClaimNames.Email, user.Email),
             new(JwtRegisteredClaimNames.Name, user.DisplayName),
-            new(ClaimTypes.Role, user.Role.ToString())
+            new(ClaimTypes.Role, user.Role.ToString()),
+            new("role", user.Role.ToString())
         };
 
         claims.AddRange(user.Identities.Select(identity => new Claim("idp", identity.Provider.ToString())));
