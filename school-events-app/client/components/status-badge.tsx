@@ -23,6 +23,7 @@ export function RegistrationStatusBadge({ status }: { status: RegistrationStatus
   const map: Record<RegistrationStatus, { label: string; className: string }> = {
     CONFIRMED: { label: "CONFIRMED", className: "border-green-500/20 bg-green-500/20 text-green-400" },
     WAITLISTED: { label: "WAITLISTED", className: "border-orange-500/20 bg-orange-500/20 text-orange-400" },
+    ATTENDED: { label: "ATTENDED", className: "border-cyan-500/20 bg-cyan-500/20 text-cyan-300" },
     CANCELLED: {
       label: "CANCELLED",
       className: "bg-muted text-muted-foreground border-transparent",

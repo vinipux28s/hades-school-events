@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { AlertTriangle, CalendarClock, ChevronRight, History, MapPin, Ticket } from "lucide-react"
 import { ApiError, useStore, waitlistPosition } from "@/lib/store"
-import type { NotificationMessage, Registration, SchoolEvent } from "@/lib/types"
+import type { DBState, NotificationMessage, Registration, SchoolEvent } from "@/lib/types"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -14,7 +14,7 @@ import { formatDateRange, formatDateTime, formatTimeAgo } from "@/lib/format"
 import { isUrl } from "@/lib/url"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 
-type RegistrationOutcome = "active" | "registration_cancelled" | "event_cancelled" | "event_unavailable"
+type RegistrationOutcome = "active" | "attended" | "registration_cancelled" | "event_cancelled" | "event_unavailable"
 
 type RegistrationRow = {
   canOpenEvent: boolean
@@ -137,14 +137,20 @@ export function MyRegistrations() {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2 self-end sm:self-start">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => navigate(`/dashboard/browse/event?id=${row.event.id}`)}
-                        disabled={!row.canOpenEvent}
-                      >
-                        View event
-                      </Button>
+                      {row.reg.status === "CONFIRMED" ? (
+                        <Button variant="outline" size="sm" onClick={() => navigate(`/dashboard/registrations/ticket?id=${row.reg.id}`)}>
+                          View ticket
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => navigate(`/dashboard/browse/event?id=${row.event.id}`)}
+                          disabled={!row.canOpenEvent}
+                        >
+                          View event
+                        </Button>
+                      )}
                       <Button
                         variant="outline"
                         size="sm"
@@ -194,6 +200,8 @@ export function MyRegistrations() {
                         <h3 className="break-words text-base font-semibold leading-tight">{row.event.title}</h3>
                         {row.outcome === "event_cancelled" ? (
                           <EventStatusBadge status="CANCELLED" />
+                        ) : row.outcome === "attended" ? (
+                          <RegistrationStatusBadge status="ATTENDED" />
                         ) : (
                           <RegistrationStatusBadge status="CANCELLED" />
                         )}
@@ -271,7 +279,7 @@ export function MyRegistrations() {
 function buildRegistrationRow(
   events: SchoolEvent[],
   notifications: NotificationMessage[],
-  state: { registrations: Registration[]; events: SchoolEvent[] },
+  state: DBState,
   registration: Registration,
 ): RegistrationRow {
   const liveEvent = events.find((event) => event.id === registration.eventId) ?? null
@@ -289,6 +297,19 @@ function buildRegistrationRow(
   const registrationCancelledNotice = notices.find((notification) => notification.type === "RegistrationCancelled")
   const eventCancelled = liveEvent?.status === "CANCELLED" || Boolean(eventCancelledNotice)
   const eventUnavailable = !liveEvent && registration.status !== "CANCELLED" && !eventCancelled
+
+  if (registration.status === "ATTENDED") {
+    return {
+      canOpenEvent: Boolean(liveEvent),
+      reg: registration,
+      event,
+      latestNotice,
+      outcome: "attended",
+      position,
+      summary: "You already checked in for this event.",
+      detail: "Your QR ticket has been consumed and now shows a checked-in confirmation instead of a live code.",
+    }
+  }
 
   if (eventCancelled) {
     return {
@@ -363,7 +384,9 @@ function buildFallbackEvent(registration: Registration): SchoolEvent {
     createdAt: "",
     updatedAt: "",
     confirmedCount: 0,
+    attendedCount: 0,
     waitlistCount: 0,
+    isCheckInOpen: false,
   }
 }
 

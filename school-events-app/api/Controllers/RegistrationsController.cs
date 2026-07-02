@@ -5,6 +5,7 @@ using api.Contracts.Registrations;
 using api.Data;
 using api.Data.Entities;
 using api.Data.Enums;
+using api.Services.Attendance;
 using api.Services.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,10 +17,12 @@ namespace api.Controllers;
 [Route("api/registrations")]
 public sealed class RegistrationsController(
     SchoolEventsDbContext dbContext,
+    IAttendanceTokenService attendanceTokenService,
     INotificationOutbox notificationOutbox,
     TimeProvider timeProvider) : ControllerBase
 {
     private readonly SchoolEventsDbContext _dbContext = dbContext;
+    private readonly IAttendanceTokenService _attendanceTokenService = attendanceTokenService;
     private readonly INotificationOutbox _notificationOutbox = notificationOutbox;
     private readonly TimeProvider _timeProvider = timeProvider;
 
@@ -43,6 +46,16 @@ public sealed class RegistrationsController(
         if (booking.Status == BookingStatus.Cancelled)
         {
             return NoContent();
+        }
+
+        if (booking.Status == BookingStatus.Attended)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Registration cannot be cancelled",
+                Detail = "Attended registrations cannot be cancelled."
+            });
         }
 
         var now = _timeProvider.GetUtcNow();
@@ -127,6 +140,57 @@ public sealed class RegistrationsController(
     }
 
     [Authorize]
+    [HttpGet("{id:guid}/ticket")]
+    [ProducesResponseType<RegistrationTicketResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<RegistrationTicketResponse>> GetTicket(Guid id, CancellationToken cancellationToken)
+    {
+        var userId = GetAuthenticatedUserId();
+        var booking = await _dbContext.Bookings
+            .AsNoTracking()
+            .Include(currentBooking => currentBooking.Event)
+            .FirstOrDefaultAsync(currentBooking => currentBooking.Id == id && currentBooking.UserId == userId, cancellationToken);
+
+        if (booking is null)
+        {
+            return NotFound();
+        }
+
+        var (confirmedCount, attendedCount, waitlistCount) = await GetEventAttendanceCountsAsync(booking.EventId, cancellationToken);
+
+        string? payload = null;
+        var generatedAtUtc = _timeProvider.GetUtcNow();
+        var expiresAtUtc = generatedAtUtc;
+        const int defaultRefreshIntervalSeconds = 30;
+        var refreshIntervalSeconds = defaultRefreshIntervalSeconds;
+
+        if (booking.Status == BookingStatus.Confirmed && booking.Event.Status == EventStatus.Published)
+        {
+            var token = _attendanceTokenService.IssueToken(booking.Id, booking.UserId, booking.EventId);
+            payload = token.Payload;
+            generatedAtUtc = token.GeneratedAtUtc;
+            expiresAtUtc = token.ExpiresAtUtc;
+            refreshIntervalSeconds = token.RefreshIntervalSeconds;
+        }
+
+        return Ok(
+            new RegistrationTicketResponse(
+                booking.Id,
+                booking.EventId,
+                booking.Status,
+                booking.Event.IsCheckInOpen,
+                payload,
+                generatedAtUtc,
+                expiresAtUtc,
+                refreshIntervalSeconds,
+                confirmedCount,
+                attendedCount,
+                waitlistCount));
+    }
+
+    [Authorize]
     [HttpGet("me")]
     [ProducesResponseType<IReadOnlyCollection<MyRegistrationResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -202,5 +266,22 @@ public sealed class RegistrationsController(
                 }));
 
         await _notificationOutbox.EnqueueManyAsync(requests, cancellationToken);
+    }
+
+    private async Task<(int ConfirmedCount, int AttendedCount, int WaitlistCount)> GetEventAttendanceCountsAsync(
+        Guid eventId,
+        CancellationToken cancellationToken)
+    {
+        var confirmedCount = await _dbContext.Bookings.CountAsync(
+            currentBooking => currentBooking.EventId == eventId && currentBooking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+        var attendedCount = await _dbContext.Bookings.CountAsync(
+            currentBooking => currentBooking.EventId == eventId && currentBooking.Status == BookingStatus.Attended,
+            cancellationToken);
+        var waitlistCount = await _dbContext.Bookings.CountAsync(
+            currentBooking => currentBooking.EventId == eventId && currentBooking.Status == BookingStatus.Waitlisted,
+            cancellationToken);
+
+        return (confirmedCount, attendedCount, waitlistCount);
     }
 }

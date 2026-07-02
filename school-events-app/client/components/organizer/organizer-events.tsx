@@ -5,7 +5,9 @@ import { toast } from "sonner"
 import { CalendarClock, CalendarPlus, ChevronRight, MapPin, Pencil, Send, Users, XCircle } from "lucide-react"
 import {
   ApiError,
-  confirmedCount,
+  attendedCount,
+  checkInRosterFor,
+  occupiedCount,
   useStore,
   waitlistCount,
   waitlistFor,
@@ -20,21 +22,36 @@ import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
 import { EventFormDialog } from "@/components/organizer/event-form-dialog"
 import { OrganizerEventDetail } from "@/components/organizer/organizer-event-detail"
+import { QrScannerDialog } from "@/components/organizer/qr-scanner-dialog"
 import { StudentPreviewDialog } from "@/components/organizer/student-preview-dialog"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { cn } from "@/lib/utils"
 
 export function OrganizerEvents() {
-  const { state, currentUser, publishEvent, cancelEvent, loadOrganizerCollections, route, navigate } = useStore()
+  const {
+    state,
+    currentUser,
+    publishEvent,
+    cancelEvent,
+    checkInRegistration,
+    loadOrganizerCollections,
+    route,
+    navigate,
+    startCheckIn,
+    verifyTicket,
+  } = useStore()
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<SchoolEvent | null>(null)
   const [previewing, setPreviewing] = useState<SchoolEvent | null>(null)
   const [publishing, setPublishing] = useState<SchoolEvent | null>(null)
   const [cancelling, setCancelling] = useState<SchoolEvent | null>(null)
+  const [scanning, setScanning] = useState<SchoolEvent | null>(null)
   const [selectedEventId, setSelectedEventId] = useState("")
   const [isPreviewOpen, setIsPreviewOpen] = useState(true)
   const [isWideLayout, setIsWideLayout] = useState(false)
   const [actionId, setActionId] = useState("")
+  const [startingCheckInId, setStartingCheckInId] = useState("")
+  const [checkInActionId, setCheckInActionId] = useState("")
   const routeEventId = useMemo(() => getRouteEventId(route), [route])
 
   const myEvents = useMemo(() => {
@@ -43,9 +60,10 @@ export function OrganizerEvents() {
       return [...state.events].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     }
     return state.events
-      .filter((e) => e.organizerId === currentUser.id)
+      .filter((event) => event.organizerId === currentUser.id)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }, [state.events, currentUser])
+
   const selectedEvent = myEvents.find((event) => event.id === selectedEventId) ?? myEvents[0] ?? null
   const showPreviewPane = Boolean(selectedEvent) && isPreviewOpen && isWideLayout
 
@@ -85,9 +103,7 @@ export function OrganizerEvents() {
       return
     }
 
-    if (route.startsWith("/events/new")) {
-      setCreating(true)
-    }
+    setCreating(true)
   }, [myEvents, route, routeEventId])
 
   if (!currentUser) return null
@@ -119,6 +135,36 @@ export function OrganizerEvents() {
     }
   }
 
+  const handleStartCheckIn = async (event: SchoolEvent) => {
+    setStartingCheckInId(event.id)
+    try {
+      await startCheckIn(event.id)
+      toast.success(`Check-in is now live for "${event.title}".`)
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
+      else toast.error("Could not open check-in.")
+    } finally {
+      setStartingCheckInId("")
+    }
+  }
+
+  const handleCheckInRegistration = async (event: SchoolEvent, registrationId: string) => {
+    setCheckInActionId(registrationId)
+    try {
+      const registration = await checkInRegistration(event.id, registrationId)
+      toast.success(`${registration.userName ?? "Student"} checked in.`)
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
+      else toast.error("Could not check in this registration.")
+    } finally {
+      setCheckInActionId("")
+    }
+  }
+
+  const handleVerifyTicket = async (event: SchoolEvent, payload: string) => {
+    return verifyTicket(event.id, payload)
+  }
+
   const openEvent = (eventId: string) => {
     setSelectedEventId(eventId)
     if (!isWideLayout) {
@@ -136,7 +182,7 @@ export function OrganizerEvents() {
         <div className="flex flex-col gap-1">
           <h2 className="text-xl font-semibold tracking-tight">My events</h2>
           <p className="text-sm text-muted-foreground">
-            Create drafts, publish them, and manage registrations &amp; waitlists.
+            Create drafts, publish them, and manage registrations, attendance, and waitlists.
           </p>
         </div>
         <Button onClick={() => navigate("/events/new")}>
@@ -171,7 +217,8 @@ export function OrganizerEvents() {
             )}
           >
             {myEvents.map((event) => {
-              const confirmed = confirmedCount(state, event.id)
+              const seated = occupiedCount(state, event.id)
+              const attended = attendedCount(state, event.id)
               const waitCount = waitlistCount(state, event.id)
               return (
                 <Card
@@ -196,7 +243,7 @@ export function OrganizerEvents() {
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                           <EventStatusBadge status={event.status} />
                           <span className="text-xs text-muted-foreground">
-                            {confirmed}/{event.capacity} seats
+                            {seated}/{event.capacity} seats
                           </span>
                         </div>
                       </div>
@@ -233,15 +280,12 @@ export function OrganizerEvents() {
                         <span className="flex flex-wrap items-center gap-1.5 whitespace-normal break-words">
                           <Users className="size-4 text-muted-foreground" />
                           <span className="font-mono">
-                            {confirmed}/{event.capacity}
+                            {seated}/{event.capacity}
                           </span>
-                          <span className="text-muted-foreground">confirmed</span>
+                          <span className="text-muted-foreground">seated</span>
                         </span>
-                        {waitCount > 0 && (
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {waitCount} waitlisted
-                          </span>
-                        )}
+                        {attended > 0 && <span className="font-mono text-xs text-cyan-300">{attended} attended</span>}
+                        {waitCount > 0 && <span className="font-mono text-xs text-muted-foreground">{waitCount} waitlisted</span>}
                       </div>
                     </CardContent>
                   </div>
@@ -254,36 +298,29 @@ export function OrganizerEvents() {
             <div className="hidden xl:sticky xl:top-24 xl:block xl:self-start">
               <OrganizerEventDetail
                 event={selectedEvent}
-                confirmed={state.registrations.filter(
-                  (registration) => registration.eventId === selectedEvent.id && registration.status === "CONFIRMED",
-                )}
+                roster={checkInRosterFor(state, selectedEvent.id)}
                 waitlist={waitlistFor(state, selectedEvent.id)}
                 onOpenDedicatedPage={() => navigate(`/dashboard/manage/event?id=${selectedEvent.id}`)}
                 onOpenStudentPreview={() => setPreviewing(selectedEvent)}
                 onClose={() => setIsPreviewOpen(false)}
+                onStartCheckIn={() => void handleStartCheckIn(selectedEvent)}
+                onOpenScanner={() => setScanning(selectedEvent)}
+                onCheckInRegistration={(registrationId) => void handleCheckInRegistration(selectedEvent, registrationId)}
+                startCheckInBusy={startingCheckInId === selectedEvent.id}
+                activeCheckInRegistrationId={checkInActionId}
                 actionSlot={
                   <>
                     {selectedEvent.status !== "CANCELLED" && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => navigate(`/events/new?event=${selectedEvent.id}`)}
-                      >
+                      <Button variant="outline" size="sm" onClick={() => navigate(`/events/new?event=${selectedEvent.id}`)}>
                         <Pencil data-icon="inline-start" />
                         Edit
                       </Button>
                     )}
                     {selectedEvent.status === "DRAFT" && (
-                      <>
-                        <Button
-                          size="sm"
-                          onClick={() => setPublishing(selectedEvent)}
-                          disabled={actionId === selectedEvent.id}
-                        >
-                          <Send data-icon="inline-start" />
-                          {actionId === selectedEvent.id ? "Publishing..." : "Publish"}
-                        </Button>
-                      </>
+                      <Button size="sm" onClick={() => setPublishing(selectedEvent)} disabled={actionId === selectedEvent.id}>
+                        <Send data-icon="inline-start" />
+                        {actionId === selectedEvent.id ? "Publishing..." : "Publish"}
+                      </Button>
                     )}
                     {selectedEvent.status !== "DRAFT" && selectedEvent.status !== "CANCELLED" && (
                       <Button variant="outline" size="sm" onClick={() => setCancelling(selectedEvent)}>
@@ -299,10 +336,15 @@ export function OrganizerEvents() {
         </div>
       )}
 
-      {creating && <EventFormDialog open={creating} onOpenChange={(open) => {
-        setCreating(open)
-        if (!open && route.startsWith("/events/new")) navigate("/dashboard/manage")
-      }} />}
+      {creating && (
+        <EventFormDialog
+          open={creating}
+          onOpenChange={(open) => {
+            setCreating(open)
+            if (!open && route.startsWith("/events/new")) navigate("/dashboard/manage")
+          }}
+        />
+      )}
       {editing && (
         <EventFormDialog
           open={Boolean(editing)}
@@ -315,17 +357,19 @@ export function OrganizerEvents() {
           event={editing}
         />
       )}
-      {previewing && (
-        <StudentPreviewDialog
-          open={Boolean(previewing)}
-          onOpenChange={(o) => !o && setPreviewing(null)}
-          event={previewing}
+      {previewing && <StudentPreviewDialog open={Boolean(previewing)} onOpenChange={(open) => !open && setPreviewing(null)} event={previewing} />}
+      {scanning && (
+        <QrScannerDialog
+          open={Boolean(scanning)}
+          onOpenChange={(open) => !open && setScanning(null)}
+          event={scanning}
+          onScan={(payload) => handleVerifyTicket(scanning, payload)}
         />
       )}
       {publishing && (
         <ConfirmDialog
           open={Boolean(publishing)}
-          onOpenChange={(o) => !o && setPublishing(null)}
+          onOpenChange={(open) => !open && setPublishing(null)}
           title={`Publish "${publishing.title}"?`}
           description="Publishing makes this event visible to students and opens registration immediately."
           confirmLabel={actionId === publishing.id ? "Publishing..." : "Publish event"}
@@ -335,7 +379,7 @@ export function OrganizerEvents() {
       {cancelling && (
         <ConfirmDialog
           open={Boolean(cancelling)}
-          onOpenChange={(o) => !o && setCancelling(null)}
+          onOpenChange={(open) => !open && setCancelling(null)}
           title={`Cancel "${cancelling.title}"?`}
           description="This closes the event to new registrations and cancels all existing registrations. Affected students are being notified. This cannot be undone."
           confirmLabel={actionId === cancelling.id ? "Cancelling..." : "Cancel event"}

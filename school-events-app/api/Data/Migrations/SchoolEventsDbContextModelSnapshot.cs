@@ -53,7 +53,7 @@ namespace api.Data.Migrations
 
                     b.HasIndex("EventId", "UserId")
                         .IsUnique()
-                        .HasFilter("\"Status\" IN ('Confirmed', 'Waitlisted')");
+                        .HasFilter("\"Status\" IN ('Confirmed', 'Waitlisted', 'Attended')");
 
                     b.HasIndex("UserId", "Status", "CreatedAtUtc");
 
@@ -338,6 +338,11 @@ namespace api.Data.Migrations
 
                     b.Property<DateTimeOffset>("EndsAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsCheckInOpen")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("Location")
                         .HasMaxLength(300)
