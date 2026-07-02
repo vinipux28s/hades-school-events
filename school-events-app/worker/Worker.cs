@@ -4,6 +4,7 @@ using api.Data;
 using api.Data.Entities;
 using api.Data.Enums;
 using api.Services.Notifications;
+using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -293,11 +294,12 @@ public sealed class Worker(
 
         try
         {
+            IReadOnlyList<(Guid UserId, UserDeliveryResult Result)> deliveryResults;
             if ((job.Type is NotificationJobType.EventCancelled or NotificationJobType.EventUpdated)
                 && job.EventId.HasValue)
             {
                 logger.LogDebug("Job {JobId} is an {Type} fan-out; starting fan-out to recipients.", job.Id, job.Type);
-                await FanOutEventNotificationAsync(
+                deliveryResults = await FanOutEventNotificationAsync(
                     dbContext,
                     job,
                     includeSourceUser: job.Type == NotificationJobType.EventCancelled,
@@ -306,16 +308,20 @@ public sealed class Worker(
             else if (job.Type == NotificationJobType.CheckInOpened && job.EventId.HasValue)
             {
                 logger.LogDebug("Job {JobId} is a check-in fan-out; notifying confirmed attendees.", job.Id);
-                await FanOutCheckInOpenedNotificationAsync(dbContext, job, cancellationToken);
+                deliveryResults = await FanOutCheckInOpenedNotificationAsync(dbContext, job, cancellationToken);
             }
             else if (job.UserId.HasValue)
             {
                 logger.LogDebug("Job {JobId} delivering to user {UserId}", job.Id, job.UserId.Value);
-                await DeliverToUserAsync(dbContext, job, job.UserId.Value, cancellationToken);
+                deliveryResults =
+                [
+                    (job.UserId.Value, await DeliverToUserAsync(dbContext, job, job.UserId.Value, cancellationToken))
+                ];
             }
             else
             {
                 logger.LogWarning("Notification job {JobId} has no recipient or fan-out target.", job.Id);
+                deliveryResults = [];
             }
 
             await PublishTelemetryAsync(dbContext, job, cancellationToken);
@@ -330,10 +336,7 @@ public sealed class Worker(
                 await EnqueueOrganizerMilestoneNotificationAsync(dbContext, job, cancellationToken);
             }
 
-            job.Status = NotificationJobStatus.Sent;
-            job.ProcessedAtUtc = timeProvider.GetUtcNow();
-            job.UpdatedAtUtc = job.ProcessedAtUtc.Value;
-            job.LastError = null;
+            await FinalizeDeliveryResultsAsync(dbContext, job, deliveryResults, cancellationToken);
             logger.LogInformation("Notification job {JobId} sent successfully in {Attempts} attempts", job.Id, job.Attempts);
         }
         catch (Exception exception)
@@ -349,6 +352,129 @@ public sealed class Worker(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task FinalizeDeliveryResultsAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob job,
+        IReadOnlyList<(Guid UserId, UserDeliveryResult Result)> deliveryResults,
+        CancellationToken cancellationToken)
+    {
+        var emailFailures = deliveryResults
+            .Where(entry => entry.Result.EmailDeliveryRequired && !entry.Result.EmailDelivered)
+            .ToList();
+
+        if (emailFailures.Count == 0)
+        {
+            job.Status = NotificationJobStatus.Sent;
+            job.ProcessedAtUtc = timeProvider.GetUtcNow();
+            job.UpdatedAtUtc = job.ProcessedAtUtc.Value;
+            job.LastError = null;
+            return;
+        }
+
+        var inAppFailures = deliveryResults
+            .Where(entry => entry.Result.InAppDeliveryRequired && !entry.Result.InAppDelivered)
+            .ToList();
+
+        if (inAppFailures.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"In-app delivery failed for {inAppFailures.Count} recipient(s) on job {job.Id}.");
+        }
+
+        var emailOnlyFailures = emailFailures
+            .Where(entry => !entry.Result.InAppDeliveryRequired)
+            .ToList();
+
+        if (emailOnlyFailures.Count == deliveryResults.Count && deliveryResults.Count > 0)
+        {
+            var failure = emailOnlyFailures[0].Result;
+            job.Status = job.Attempts >= job.MaxAttempts
+                ? NotificationJobStatus.Failed
+                : NotificationJobStatus.Pending;
+            job.LastError = failure.EmailError ?? "Email delivery failed.";
+            job.ProcessAfterUtc = timeProvider.GetUtcNow().AddMinutes(Math.Min(job.Attempts * 2, 30));
+            job.UpdatedAtUtc = timeProvider.GetUtcNow();
+            logger.LogWarning(
+                "Job {JobId} scheduled for email retry at {RetryAt} status {Status}",
+                job.Id,
+                job.ProcessAfterUtc,
+                job.Status);
+            return;
+        }
+
+        foreach (var (userId, _) in emailFailures)
+        {
+            await EnqueueEmailRetryAsync(dbContext, job, userId, cancellationToken);
+        }
+
+        job.Status = NotificationJobStatus.Sent;
+        job.ProcessedAtUtc = timeProvider.GetUtcNow();
+        job.UpdatedAtUtc = job.ProcessedAtUtc.Value;
+        job.LastError = emailFailures.Count == 1
+            ? emailFailures[0].Result.EmailError ?? "Email delivery failed; in-app notification succeeded."
+            : $"Email delivery failed for {emailFailures.Count} recipient(s); in-app notifications succeeded.";
+        logger.LogWarning(
+            "Email delivery failed for job {JobId}, but in-app notification succeeded. Queued {RetryCount} email retry job(s).",
+            job.Id,
+            emailFailures.Count);
+    }
+
+    private async Task EnqueueEmailRetryAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob sourceJob,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var idempotencyKey = $"email-retry:{sourceJob.Id}:{userId}";
+        var exists = await dbContext.NotificationJobs.AnyAsync(
+            job => job.IdempotencyKey == idempotencyKey,
+            cancellationToken);
+
+        if (exists)
+        {
+            return;
+        }
+
+        var now = timeProvider.GetUtcNow();
+        dbContext.NotificationJobs.Add(new NotificationJob
+        {
+            Id = Guid.NewGuid(),
+            Type = sourceJob.Type,
+            UserId = userId,
+            EventId = sourceJob.EventId,
+            BookingId = sourceJob.BookingId,
+            Subject = sourceJob.Subject,
+            Body = sourceJob.Body,
+            PayloadJson = sourceJob.PayloadJson,
+            IdempotencyKey = idempotencyKey,
+            Attempts = 0,
+            MaxAttempts = 3,
+            ProcessAfterUtc = now.AddMinutes(Math.Min(sourceJob.Attempts * 2, 30)),
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        });
+        await dbContext.SaveChangesAsync(cancellationToken);
+        logger.LogInformation(
+            "Queued email-only retry job for source job {SourceJobId} and user {UserId}.",
+            sourceJob.Id,
+            userId);
+    }
+
+    private static bool TryGetEmailRetrySourceJobId(NotificationJob job, out Guid sourceJobId)
+    {
+        const string prefix = "email-retry:";
+        if (!job.IdempotencyKey.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            sourceJobId = default;
+            return false;
+        }
+
+        var segments = job.IdempotencyKey.Split(':', 3, StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length >= 2
+            && string.Equals(segments[0], "email-retry", StringComparison.Ordinal)
+            && Guid.TryParse(segments[1], out sourceJobId);
     }
 
     private async Task RunOrganizerStatsSweepAsync(CancellationToken stoppingToken)
@@ -586,7 +712,7 @@ public sealed class Worker(
         };
     }
 
-    private async Task FanOutEventNotificationAsync(
+    private async Task<IReadOnlyList<(Guid UserId, UserDeliveryResult Result)>> FanOutEventNotificationAsync(
         SchoolEventsDbContext dbContext,
         NotificationJob job,
         bool includeSourceUser,
@@ -605,13 +731,16 @@ public sealed class Worker(
             recipientIds.Add(job.UserId.Value);
         }
 
+        var results = new List<(Guid UserId, UserDeliveryResult Result)>();
         foreach (var recipientId in recipientIds.Distinct())
         {
-            await DeliverToUserAsync(dbContext, job, recipientId, cancellationToken);
+            results.Add((recipientId, await DeliverToUserAsync(dbContext, job, recipientId, cancellationToken)));
         }
+
+        return results;
     }
 
-    private async Task FanOutCheckInOpenedNotificationAsync(
+    private async Task<IReadOnlyList<(Guid UserId, UserDeliveryResult Result)>> FanOutCheckInOpenedNotificationAsync(
         SchoolEventsDbContext dbContext,
         NotificationJob job,
         CancellationToken cancellationToken)
@@ -623,36 +752,88 @@ public sealed class Worker(
             .Distinct()
             .ToListAsync(cancellationToken);
 
+        var results = new List<(Guid UserId, UserDeliveryResult Result)>();
         foreach (var recipientId in recipientIds)
         {
-            await DeliverToUserAsync(dbContext, job, recipientId, cancellationToken);
+            results.Add((recipientId, await DeliverToUserAsync(dbContext, job, recipientId, cancellationToken)));
         }
+
+        return results;
     }
 
-    private async Task DeliverToUserAsync(
+    private async Task<UserDeliveryResult> DeliverToUserAsync(
         SchoolEventsDbContext dbContext,
         NotificationJob job,
         Guid userId,
         CancellationToken cancellationToken)
     {
         logger.LogDebug("DeliverToUserAsync: job {JobId} to user {UserId} type {Type}", job.Id, userId, job.Type);
+        var isEmailRetry = TryGetEmailRetrySourceJobId(job, out var sourceJobId);
         var preference = await GetOrCreatePreferenceAsync(dbContext, userId, cancellationToken);
         var forceSecurityNotice = job.Type == NotificationJobType.UserRoleDemoted;
         var forceEmailDelivery = ShouldForceEmail(job.Type);
         var forceInAppDelivery = ShouldForceInApp(job.Type);
-        var sendEmail = forceEmailDelivery || (ShouldSendEmail(job.Type) && preference.EmailEnabled);
-        var deliverInApp = forceSecurityNotice || forceInAppDelivery || preference.PushEnabled;
+        var sendEmail = isEmailRetry || forceEmailDelivery || (ShouldSendEmail(job.Type) && preference.EmailEnabled);
+        var deliverInApp = !isEmailRetry
+            && (forceSecurityNotice || forceInAppDelivery || preference.PushEnabled);
 
         NotificationInboxMessage? inboxMessage = null;
         if (sendEmail || deliverInApp)
         {
-            inboxMessage = await EnsureInboxMessageAsync(dbContext, job, userId, cancellationToken);
+            if (isEmailRetry)
+            {
+                inboxMessage = await dbContext.NotificationInboxMessages
+                    .FirstOrDefaultAsync(
+                        message => message.JobId == sourceJobId && message.UserId == userId,
+                        cancellationToken)
+                    ?? throw new InvalidOperationException(
+                        $"Inbox message for email retry job {job.Id} and user {userId} was not found.");
+            }
+            else
+            {
+                inboxMessage = await EnsureInboxMessageAsync(dbContext, job, userId, cancellationToken);
+            }
         }
 
+        var inAppDelivered = false;
+        if (deliverInApp)
+        {
+            var inAppAlreadyLogged = await HasDeliveryLogAsync(
+                dbContext,
+                isEmailRetry ? sourceJobId : job.Id,
+                userId,
+                NotificationChannel.InApp,
+                cancellationToken);
+
+            if (!inAppAlreadyLogged)
+            {
+                await PublishUserNotificationAsync(userId, inboxMessage!, cancellationToken);
+                await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.InApp, cancellationToken);
+                await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Push, cancellationToken);
+                await dbContext.SaveChangesAsync(cancellationToken);
+                logger.LogInformation("In-app delivery completed for job {JobId} user {UserId}", job.Id, userId);
+            }
+
+            inAppDelivered = true;
+        }
+
+        var emailDelivered = false;
+        string? emailError = null;
         if (sendEmail)
         {
-            var emailAlreadyLogged = await HasDeliveryLogAsync(dbContext, job.Id, userId, NotificationChannel.Email, cancellationToken);
-            if (!emailAlreadyLogged)
+            var deliveryJobId = isEmailRetry ? sourceJobId : job.Id;
+            var emailAlreadyLogged = await HasDeliveryLogAsync(
+                dbContext,
+                deliveryJobId,
+                userId,
+                NotificationChannel.Email,
+                cancellationToken);
+
+            if (emailAlreadyLogged)
+            {
+                emailDelivered = true;
+            }
+            else
             {
                 var recipient = await dbContext.Users
                     .AsNoTracking()
@@ -663,25 +844,42 @@ public sealed class Worker(
                 {
                     var clientBaseUrl = _appOptions.CurrentValue.ClientBaseUrl.TrimEnd('/');
                     await _emailSender.SendAsync(job, recipient, inboxMessage!.Id, clientBaseUrl, cancellationToken);
-                    await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Email, cancellationToken);
+                    await AddDeliveryLogAsync(
+                        dbContext,
+                        job,
+                        userId,
+                        NotificationChannel.Email,
+                        cancellationToken,
+                        deliveryJobId);
                     await dbContext.SaveChangesAsync(cancellationToken);
-                    logger.LogInformation("Email sent for job {JobId} to user {UserId} ({Email})", job.Id, userId, recipient.Email);
+                    emailDelivered = true;
+                    logger.LogInformation(
+                        "Email sent for job {JobId} to user {UserId} ({Email})",
+                        job.Id,
+                        userId,
+                        recipient.Email);
                 }
-                catch (Exception ex)
+                catch (Exception exception) when (exception is IOException
+                    or TimeoutException
+                    or TaskCanceledException
+                    or SmtpCommandException)
                 {
-                    logger.LogError(ex, "Failed to send email for job {JobId} to user {UserId}", job.Id, userId);
-                    throw;
+                    emailError = exception.Message;
+                    logger.LogWarning(
+                        exception,
+                        "Email delivery failed for job {JobId} to user {UserId}, but in-app notification succeeded.",
+                        job.Id,
+                        userId);
                 }
             }
         }
 
-        if (deliverInApp)
-        {
-            await PublishUserNotificationAsync(userId, inboxMessage!, cancellationToken);
-            await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.InApp, cancellationToken);
-            await AddDeliveryLogAsync(dbContext, job, userId, NotificationChannel.Push, cancellationToken);
-            logger.LogInformation("Delivery logs added for job {JobId} user {UserId}", job.Id, userId);
-        }
+        return new UserDeliveryResult(
+            deliverInApp,
+            inAppDelivered,
+            sendEmail,
+            emailDelivered,
+            emailError);
     }
 
     private async Task<NotificationInboxMessage> EnsureInboxMessageAsync(
@@ -973,9 +1171,11 @@ public sealed class Worker(
         NotificationJob job,
         Guid userId,
         NotificationChannel channel,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? deliveryJobId = null)
     {
-        var exists = await HasDeliveryLogAsync(dbContext, job.Id, userId, channel, cancellationToken);
+        var jobId = deliveryJobId ?? job.Id;
+        var exists = await HasDeliveryLogAsync(dbContext, jobId, userId, channel, cancellationToken);
 
         if (exists)
         {
@@ -985,7 +1185,7 @@ public sealed class Worker(
         dbContext.NotificationDeliveryLogs.Add(new NotificationDeliveryLog
         {
             Id = Guid.NewGuid(),
-            JobId = job.Id,
+            JobId = jobId,
             UserId = userId,
             Channel = channel,
             Subject = job.Subject,
@@ -1015,4 +1215,11 @@ public sealed class Worker(
         dbContext.UserNotificationPreferences.Add(preference);
         return preference;
     }
+
+    private readonly record struct UserDeliveryResult(
+        bool InAppDeliveryRequired,
+        bool InAppDelivered,
+        bool EmailDeliveryRequired,
+        bool EmailDelivered,
+        string? EmailError);
 }
