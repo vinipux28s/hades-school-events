@@ -1,10 +1,11 @@
 "use client"
 
+import Link from "next/link"
 import { useState } from "react"
 import { toast } from "sonner"
-import { CalendarDays } from "lucide-react"
 import { ApiError, useStore } from "@/lib/store"
 import { buildOAuthLoginUrl } from "@/lib/runtime"
+import { BrandLogo } from "@/components/brand-logo"
 import { Button } from "@/components/ui/button"
 import { GitHubIcon } from "@/components/icons/github-icon"
 import { GoogleIcon } from "@/components/icons/google-icon"
@@ -27,15 +28,15 @@ export function AuthScreen() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-8 p-6">
       <div className="flex flex-col items-center gap-3 text-center">
-        <div className="flex size-12 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <CalendarDays className="size-6" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-balance">Hades</h1>
-          <p className="text-sm text-muted-foreground text-pretty">
-            School Events &amp; Notification Center
-          </p>
-        </div>
+        <Link href="/" className="flex items-center">
+          <BrandLogo
+            showWordmark
+            subtitle="Notification Center"
+            markClassName="size-12 rounded-2xl"
+            imageClassName="h-7 w-7"
+            priority
+          />
+        </Link>
       </div>
 
       <Card className="w-full max-w-md">

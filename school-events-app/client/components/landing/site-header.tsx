@@ -2,7 +2,8 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { CalendarCheck, Menu, X } from "lucide-react"
+import { Menu, X } from "lucide-react"
+import { BrandLogo } from "@/components/brand-logo"
 import { buttonVariants } from "@/components/ui/button"
 
 const navLinks = [
@@ -20,10 +21,7 @@ export function SiteHeader() {
     <header className="sticky top-0 z-50 border-b border-border/60 bg-background/80 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <Link href="/" className="flex items-center gap-2">
-          <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <CalendarCheck className="size-5" />
-          </span>
-          <span className="text-lg font-semibold tracking-tight">Hades</span>
+          <BrandLogo showWordmark markClassName="size-9 rounded-lg" imageClassName="h-6 w-6" priority />
         </Link>
 
         <nav className="hidden items-center gap-8 md:flex">

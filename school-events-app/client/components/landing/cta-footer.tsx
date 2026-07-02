@@ -1,5 +1,6 @@
 import Link from "next/link"
-import { ArrowRight, CalendarCheck } from "lucide-react"
+import { ArrowRight } from "lucide-react"
+import { BrandLogo } from "@/components/brand-logo"
 import { buttonVariants } from "@/components/ui/button"
 
 export function CtaFooter() {
@@ -38,12 +39,7 @@ export function CtaFooter() {
 
       <footer className="border-t border-border bg-background">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 sm:flex-row sm:px-6">
-          <div className="flex items-center gap-2">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <CalendarCheck className="size-4" />
-            </span>
-            <span className="font-semibold">Hades</span>
-          </div>
+          <BrandLogo markClassName="size-8 rounded-lg" imageClassName="h-5 w-5" />
           <p className="text-sm text-muted-foreground">
             School Events &amp; Notification Center
           </p>
