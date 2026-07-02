@@ -177,10 +177,10 @@ jobs:
           done
 
           if [ -z "$UNSIGNED_APK" ]; then
-            mapfile -t APK_CANDIDATES < <(find "$APK_ROOT" -type f -name '*.apk' ! -name '*-signed.apk' ! -name '*-aligned.apk' 2>/dev/null | sort || true)
+            mapfile -t APK_CANDIDATES < <(find "$APK_ROOT/arm64" -type f -name 'app-arm64-release*.apk' ! -name '*-signed.apk' ! -name '*-aligned.apk' 2>/dev/null | sort || true)
             for candidate in "${APK_CANDIDATES[@]}"; do
               case "$candidate" in
-                *arm64*release*)
+                */arm64/release/*|*app-arm64-release*)
                   UNSIGNED_APK="$candidate"
                   break
                   ;;
@@ -196,7 +196,7 @@ jobs:
           fi
 
           case "$UNSIGNED_APK" in
-            *arm64*release*|*universal*release*)
+            */arm64/release/*|*app-arm64-release*|*universal/release/*)
               ;;
             *)
               echo "Refusing to sign non-arm64 APK for release: $UNSIGNED_APK"
