@@ -34,6 +34,19 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
     let scanner: { start: Function; stop: Function; clear: Function } | null = null
     let scannerStarted = false
 
+    const releaseCameraTracks = () => {
+      const container = document.getElementById(scannerId)
+      const video = container?.querySelector("video")
+      const stream = video?.srcObject
+      if (stream instanceof MediaStream) {
+        stream.getTracks().forEach((track) => track.stop())
+      }
+
+      if (video) {
+        video.srcObject = null
+      }
+    }
+
     const resetProcessing = () => {
       if (resetTimerRef.current) {
         window.clearTimeout(resetTimerRef.current)
@@ -121,11 +134,15 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
       }
 
       if (!scannerStarted) {
+        releaseCameraTracks()
         clearScanner()
         return
       }
 
-      void activeScanner.stop().catch(() => undefined).finally(clearScanner)
+      void activeScanner.stop().catch(() => undefined).finally(() => {
+        releaseCameraTracks()
+        clearScanner()
+      })
     }
   }, [event.id, onScan, open, scannerId])
 

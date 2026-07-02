@@ -25,7 +25,8 @@ public sealed class Worker(
     private const string OutboxInsertedChannel = "outbox_inserted";
     private const string LegacyNotificationJobInsertedChannel = "notification_job_inserted";
     private static readonly TimeSpan RecoverySweepInterval = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan ReminderInterval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan ReminderInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan ReminderGraceWindow = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan OrganizerStatsInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan StaleProcessingWindow = TimeSpan.FromMinutes(10);
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
@@ -187,12 +188,25 @@ public sealed class Worker(
         foreach (var candidate in candidates)
         {
             var preference = await GetOrCreatePreferenceAsync(dbContext, candidate.UserId, cancellationToken);
-            var hoursUntilStart = (int)Math.Ceiling((candidate.StartsAtUtc - now).TotalHours);
-            if (!preference.ReminderHoursBefore.Contains(hoursUntilStart))
+            var timeUntilStart = candidate.StartsAtUtc - now;
+            int? matchedReminderHours = null;
+
+            foreach (var reminderHours in preference.ReminderHoursBefore.OrderByDescending(hours => hours))
+            {
+                var reminderLeadTime = TimeSpan.FromHours(reminderHours);
+                if (timeUntilStart <= reminderLeadTime && timeUntilStart > reminderLeadTime - ReminderGraceWindow)
+                {
+                    matchedReminderHours = reminderHours;
+                    break;
+                }
+            }
+
+            if (matchedReminderHours is null)
             {
                 continue;
             }
 
+            var hoursUntilStart = matchedReminderHours.Value;
             var idempotencyKey = $"reminder:{candidate.Id}:{hoursUntilStart}";
             var exists = await dbContext.NotificationJobs.AnyAsync(
                 job => job.IdempotencyKey == idempotencyKey,
@@ -304,11 +318,6 @@ public sealed class Worker(
                     includeSourceUser: job.Type == NotificationJobType.EventCancelled,
                     cancellationToken);
             }
-            else if (job.Type == NotificationJobType.CheckInOpened && job.EventId.HasValue)
-            {
-                logger.LogDebug("Job {JobId} is a check-in fan-out; notifying confirmed attendees.", job.Id);
-                deliveryResults = await FanOutCheckInOpenedNotificationAsync(dbContext, job, cancellationToken);
-            }
             else if (job.UserId.HasValue)
             {
                 logger.LogDebug("Job {JobId} delivering to user {UserId}", job.Id, job.UserId.Value);
@@ -316,6 +325,11 @@ public sealed class Worker(
                 [
                     (job.UserId.Value, await DeliverToUserAsync(dbContext, job, job.UserId.Value, cancellationToken))
                 ];
+            }
+            else if (job.Type == NotificationJobType.CheckInOpened && job.EventId.HasValue)
+            {
+                logger.LogDebug("Job {JobId} is a check-in fan-out; notifying confirmed attendees.", job.Id);
+                deliveryResults = await FanOutCheckInOpenedNotificationAsync(dbContext, job, cancellationToken);
             }
             else
             {
@@ -1134,6 +1148,7 @@ public sealed class Worker(
             or NotificationJobType.EventReminder
             or NotificationJobType.EventUpdated
             or NotificationJobType.EventCancelled
+            or NotificationJobType.CheckInOpened
             or NotificationJobType.RegistrationAttended
             or NotificationJobType.RegistrationDemotedToWaitlist
             or NotificationJobType.UserRegistered;
@@ -1215,6 +1230,7 @@ public sealed class Worker(
         preference = new UserNotificationPreference
         {
             UserId = userId,
+            ReminderHoursBefore = [2, 24],
             LastStatsSentAtUtc = timeProvider.GetUtcNow()
         };
         dbContext.UserNotificationPreferences.Add(preference);
