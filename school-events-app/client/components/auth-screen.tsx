@@ -1,8 +1,9 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
+import { ArrowLeft } from "lucide-react"
 import { ApiError, useStore } from "@/lib/store"
 import { buildOAuthLoginUrl } from "@/lib/runtime"
 import { BrandLogo } from "@/components/brand-logo"
@@ -16,17 +17,54 @@ import { Field, FieldGroup, FieldLabel, FieldDescription } from "@/components/ui
 import { Separator } from "@/components/ui/separator"
 
 export function AuthScreen() {
-  const { route } = useStore()
+  const { navigate, route } = useStore()
   const defaultTab = route.startsWith("/signup") ? "signup" : "login"
   const sessionExpired = new URLSearchParams(route.split("?")[1] ?? "").get("reason") === "session-expired"
+
+  useEffect(() => {
+    if (route.startsWith("/login") || route.startsWith("/signup")) {
+      return
+    }
+
+    if (typeof window !== "undefined") {
+      window.location.assign(route)
+    }
+  }, [route])
 
   const handleError = (err: unknown) => {
     if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
     else toast.error("Something went wrong.")
   }
 
+  const handleBackToHome = () => {
+    if (typeof window === "undefined") {
+      navigate("/")
+      return
+    }
+
+    if (document.referrer) {
+      try {
+        const referrer = new URL(document.referrer)
+        if (referrer.origin === window.location.origin) {
+          window.history.back()
+          return
+        }
+      } catch {
+      }
+    }
+
+    navigate("/")
+  }
+
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-8 p-6">
+      <div className="w-full max-w-md">
+        <Button variant="ghost" className="mb-4 px-0 text-muted-foreground hover:text-foreground" onClick={handleBackToHome}>
+          <ArrowLeft data-icon="inline-start" />
+          Back to home
+        </Button>
+      </div>
+
       <div className="flex flex-col items-center gap-3 text-center">
         <Link href="/" className="flex items-center">
           <BrandLogo

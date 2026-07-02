@@ -141,7 +141,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const navigate = useCallback((nextRoute: string) => {
     const normalizedRoute = normalizeAppRoute(nextRoute)
-    if (typeof window !== "undefined" && `${window.location.pathname}${window.location.search}` !== normalizedRoute) {
+    if (typeof window !== "undefined" && getCurrentRoute() !== normalizedRoute) {
       window.history.pushState({}, "", normalizedRoute)
     }
     startTransition(() => setRoute(normalizedRoute || "/"))
@@ -352,7 +352,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   )
 
   useEffect(() => {
-    setRoute(normalizeAppRoute(`${window.location.pathname}${window.location.search}`))
+    setRoute(getCurrentRoute())
     const stored = readStoredAuth()
     setAuth(stored)
     const storedUser = userFromAuth(stored)
@@ -361,7 +361,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       users: storedUser ? upsertUser(current.users, storedUser) : current.users,
     }))
 
-    const onPopState = () => setRoute(normalizeAppRoute(`${window.location.pathname}${window.location.search}`))
+    const onPopState = () => setRoute(getCurrentRoute())
     window.addEventListener("popstate", onPopState)
     setReady(true)
     return () => window.removeEventListener("popstate", onPopState)
@@ -1335,16 +1335,22 @@ function normalizeAppRoute(route: string) {
     return "/"
   }
 
-  const [pathname, search = ""] = route.split("?")
+  const [pathWithSearch = "/", hash = ""] = route.split("#")
+  const [pathname, search = ""] = pathWithSearch.split("?")
+  const normalizedHash = hash ? `#${hash}` : ""
   if (!pathname || pathname === "/") {
-    return search ? `/?${search}` : "/"
+    return search ? `/?${search}${normalizedHash}` : `/${normalizedHash}`
   }
 
   if (pathname.endsWith("/") || pathname.includes(".")) {
-    return search ? `${pathname}?${search}` : pathname
+    return search ? `${pathname}?${search}${normalizedHash}` : `${pathname}${normalizedHash}`
   }
 
-  return search ? `${pathname}/?${search}` : `${pathname}/`
+  return search ? `${pathname}/?${search}${normalizedHash}` : `${pathname}/${normalizedHash}`
+}
+
+function getCurrentRoute() {
+  return normalizeAppRoute(`${window.location.pathname}${window.location.search}${window.location.hash}`)
 }
 
 function upsertUser(users: User[], user: User) {
