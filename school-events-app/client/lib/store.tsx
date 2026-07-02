@@ -51,7 +51,7 @@ import {
   persistAuth,
   readStoredAuth,
 } from "@/lib/auth"
-import { apiBaseUrl } from "@/lib/runtime"
+import { apiBaseUrl, isTauriRuntime } from "@/lib/runtime"
 import type {
   AuthResponse,
   AuthState,
@@ -351,6 +351,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [applyAuthenticatedState, navigate],
   )
 
+  const consumeAuthCallbackUrl = useCallback(
+    (callbackUrl: string) => {
+      const nextAuth = authStateFromCallbackUrl(callbackUrl)
+      if (!nextAuth) {
+        return false
+      }
+
+      applyAuthenticatedState(nextAuth)
+      navigate(resolvePostAuthRoute(nextAuth.user?.role))
+      return true
+    },
+    [applyAuthenticatedState, navigate],
+  )
+
   useEffect(() => {
     setRoute(getCurrentRoute())
     const stored = readStoredAuth()
@@ -370,20 +384,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return
     if (!route.startsWith("/callback")) return
-    const params = new URLSearchParams(window.location.search)
-    const token = params.get("token")
-    const refreshToken = params.get("refreshToken")
-    if (!token || !refreshToken) return
-    const nextAuth = {
-      token,
-      refreshToken,
-      expiresAtUtc: decodeJwtExpiresAt(token),
-      user: decodeJwtUser(token),
+    consumeAuthCallbackUrl(window.location.href)
+  }, [consumeAuthCallbackUrl, ready, route])
+
+  useEffect(() => {
+    if (!ready || !isTauriRuntime()) return
+
+    let disposed = false
+    let unlisten: (() => void) | null = null
+
+    const bindDeepLinks = async () => {
+      try {
+        const { getCurrent, onOpenUrl } = await import("@tauri-apps/plugin-deep-link")
+
+        const currentUrls = await getCurrent()
+        if (!disposed) {
+          currentUrls?.some((url) => consumeAuthCallbackUrl(url))
+        }
+
+        unlisten = await onOpenUrl((urls) => {
+          urls.some((url) => consumeAuthCallbackUrl(url))
+        })
+      } catch (error) {
+        console.error("Failed to bind desktop deep links.", error)
+      }
     }
-    persistAuth(nextAuth)
-    setAuth(nextAuth)
-    navigate(resolvePostAuthRoute(nextAuth.user?.role))
-  }, [navigate, ready, route])
+
+    void bindDeepLinks()
+
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [consumeAuthCallbackUrl, ready])
 
   useEffect(() => {
     if (!ready || !auth.token || !auth.refreshToken || !auth.expiresAtUtc) return
@@ -1328,6 +1361,26 @@ export function waitlistPosition(state: DBState, registration: Registration): nu
 
 function resolvePostAuthRoute(role?: string | null) {
   return role === "Student" ? "/dashboard/browse" : "/dashboard/manage"
+}
+
+function authStateFromCallbackUrl(callbackUrl: string): AuthState | null {
+  try {
+    const url = new URL(callbackUrl)
+    const token = url.searchParams.get("token")
+    const refreshToken = url.searchParams.get("refreshToken")
+    if (!token || !refreshToken) {
+      return null
+    }
+
+    return {
+      token,
+      refreshToken,
+      expiresAtUtc: decodeJwtExpiresAt(token),
+      user: decodeJwtUser(token),
+    }
+  } catch {
+    return null
+  }
 }
 
 function normalizeAppRoute(route: string) {

@@ -13,6 +13,17 @@ export function buildOAuthLoginUrl(provider: string, targetPlatform: OAuthPlatfo
   return `${apiBaseUrl}/api/auth/login/${provider}/${targetPlatform}`
 }
 
+export async function launchOAuthLogin(provider: string) {
+  const loginUrl = buildOAuthLoginUrl(provider)
+  if (platform === "desktop" && isTauriRuntime()) {
+    const { openUrl } = await import("@tauri-apps/plugin-opener")
+    await openUrl(loginUrl)
+    return
+  }
+
+  window.location.assign(loginUrl)
+}
+
 export function isTauriRuntime() {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 }

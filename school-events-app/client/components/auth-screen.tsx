@@ -5,7 +5,7 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { ArrowLeft } from "lucide-react"
 import { ApiError, useStore } from "@/lib/store"
-import { buildOAuthLoginUrl } from "@/lib/runtime"
+import { launchOAuthLogin } from "@/lib/runtime"
 import { BrandLogo } from "@/components/brand-logo"
 import { Button } from "@/components/ui/button"
 import { GitHubIcon } from "@/components/icons/github-icon"
@@ -54,6 +54,14 @@ export function AuthScreen() {
     }
 
     navigate("/")
+  }
+
+  const handleOAuthLogin = async (provider: "google" | "github") => {
+    try {
+      await launchOAuthLogin(provider)
+    } catch {
+      toast.error("Unable to open OAuth login.")
+    }
   }
 
   return (
@@ -115,13 +123,13 @@ export function AuthScreen() {
           </div>
 
           <div className="flex flex-col gap-2">
-            <Button type="button" variant="outline" className="justify-start" onClick={() => window.location.assign(buildOAuthLoginUrl("google"))}>
+            <Button type="button" variant="outline" className="justify-start" onClick={() => void handleOAuthLogin("google")}>
               <GoogleIcon className="size-4" />
               <span className="flex flex-col items-start">
                 <span className="text-sm">Continue with Google</span>
               </span>
             </Button>
-            <Button type="button" variant="outline" className="justify-start" onClick={() => window.location.assign(buildOAuthLoginUrl("github"))}>
+            <Button type="button" variant="outline" className="justify-start" onClick={() => void handleOAuthLogin("github")}>
               <GitHubIcon className="size-4" />
               <span className="flex flex-col items-start">
                 <span className="text-sm">Continue with GitHub</span>
