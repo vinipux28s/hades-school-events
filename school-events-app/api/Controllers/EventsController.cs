@@ -78,6 +78,9 @@ public sealed class EventsController(
             eventsQuery = eventsQuery.Where(schoolEvent => schoolEvent.StartsAtUtc <= request.EndDate.Value);
         }
 
+        var (callerRole, callerUserId) = await GetOptionalCallerContextAsync(cancellationToken);
+        eventsQuery = ApplyEventVisibilityFilter(eventsQuery, callerRole, callerUserId);
+
         var events = await eventsQuery
             .OrderBy(schoolEvent => schoolEvent.StartsAtUtc)
             .ThenBy(schoolEvent => schoolEvent.Id)
@@ -123,6 +126,19 @@ public sealed class EventsController(
 
         if (schoolEvent is null)
         {
+            return NotFound();
+        }
+
+        var (callerRole, callerUserId) = await GetOptionalCallerContextAsync(cancellationToken);
+        if (!CanViewEvent(schoolEvent, callerRole, callerUserId))
+        {
+            if (callerRole == UserRole.Organizer
+                && callerUserId.HasValue
+                && schoolEvent.OrganizerId != callerUserId.Value)
+            {
+                return Forbid();
+            }
+
             return NotFound();
         }
 
@@ -298,12 +314,30 @@ public sealed class EventsController(
         };
 
         _dbContext.Events.Add(schoolEvent);
-        await _dbContext.SaveChangesAsync(cancellationToken);
 
-        if (schoolEvent.Status == EventStatus.Published)
+        NotificationJob? lifecycleJob = null;
+        await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            _logger.LogDebug("Event {EventId} is published at creation - enqueuing lifecycle notification", schoolEvent.Id);
-            await EnqueueEventLifecycleNotificationAsync(schoolEvent, NotificationJobType.EventPublished, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            if (schoolEvent.Status == EventStatus.Published)
+            {
+                _logger.LogDebug(
+                    "Event {EventId} is published at creation - enqueuing lifecycle notification",
+                    schoolEvent.Id);
+                lifecycleJob = await EnqueueEventLifecycleNotificationAsync(
+                    schoolEvent,
+                    NotificationJobType.EventPublished,
+                    cancellationToken);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        if (lifecycleJob is not null)
+        {
+            await _notificationOutbox.SignalInsertedJobsAsync([lifecycleJob.Id], cancellationToken);
         }
 
         return CreatedAtAction(nameof(GetEvent), new { id = schoolEvent.Id }, ToEventResponse(schoolEvent));
@@ -376,10 +410,20 @@ public sealed class EventsController(
         _logger.LogDebug("Attempting to add booking {BookingId} for user {UserId} status {Status}", booking.Id, userId, booking.Status);
 
         _dbContext.Bookings.Add(booking);
+        NotificationJob? notificationJob = null;
 
         try
         {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
             await _dbContext.SaveChangesAsync(cancellationToken);
+
+            notificationJob = await EnqueueRegistrationNotificationAsync(
+                booking,
+                schoolEvent,
+                booking.Status == BookingStatus.Waitlisted ? waitlistCount + 1 : null,
+                cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (TryMapBookingConflict(exception, out var detail))
         {
@@ -404,7 +448,15 @@ public sealed class EventsController(
 
             try
             {
+                await using var retryTransaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
                 await _dbContext.SaveChangesAsync(cancellationToken);
+                notificationJob = await EnqueueRegistrationNotificationAsync(
+                    waitlistedBooking,
+                    schoolEvent,
+                    waitlistCount + 1,
+                    cancellationToken);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await retryTransaction.CommitAsync(cancellationToken);
             }
             catch (DbUpdateException retryException) when (TryMapBookingConflict(retryException, out var retryDetail))
             {
@@ -412,18 +464,20 @@ public sealed class EventsController(
                 return Conflict(CreateProblemDetails(retryDetail));
             }
 
-            await EnqueueRegistrationNotificationAsync(waitlistedBooking, schoolEvent, waitlistCount + 1, cancellationToken);
+            if (notificationJob is not null)
+            {
+                await _notificationOutbox.SignalInsertedJobsAsync([notificationJob.Id], cancellationToken);
+            }
 
             return StatusCode(
                 StatusCodes.Status201Created,
                 RegistrationResponse.FromEntity(waitlistedBooking, waitlistCount + 1));
         }
 
-        await EnqueueRegistrationNotificationAsync(
-            booking,
-            schoolEvent,
-            booking.Status == BookingStatus.Waitlisted ? waitlistCount + 1 : null,
-            cancellationToken);
+        if (notificationJob is not null)
+        {
+            await _notificationOutbox.SignalInsertedJobsAsync([notificationJob.Id], cancellationToken);
+        }
 
         _logger.LogInformation("Booking created {BookingId} for event {EventId} user {UserId} status {Status}", booking.Id, booking.EventId, booking.UserId, booking.Status);
 
@@ -743,17 +797,24 @@ public sealed class EventsController(
             resizeOutcome = await ApplyCapacityResizeAsync(schoolEvent, originalCapacity, now, cancellationToken);
             await _dbContext.SaveChangesAsync(cancellationToken);
 
+            IReadOnlyList<NotificationJob> stagedJobs = [];
             if (resizeOutcome.NotificationRequests.Count > 0)
             {
-                await _notificationOutbox.EnqueueManyAsync(resizeOutcome.NotificationRequests, cancellationToken);
+                stagedJobs = await _notificationOutbox.EnqueueManyAsync(resizeOutcome.NotificationRequests, cancellationToken);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+
+            if (stagedJobs.Count > 0)
+            {
+                await _notificationOutbox.SignalInsertedJobsAsync(stagedJobs.Select(job => job.Id), cancellationToken);
             }
 
             if (resizeOutcome.WaitlistChanged)
             {
                 await EnqueueWaitlistPositionUpdatesAsync(schoolEvent, cancellationToken);
             }
-
-            await transaction.CommitAsync(cancellationToken);
         }
         else
         {
@@ -794,10 +855,21 @@ public sealed class EventsController(
 
         if (schoolEvent.Status != EventStatus.Published)
         {
-            schoolEvent.Status = EventStatus.Published;
-            schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
-            await _dbContext.SaveChangesAsync(cancellationToken);
-            await EnqueueEventLifecycleNotificationAsync(schoolEvent, NotificationJobType.EventPublished, cancellationToken);
+            NotificationJob lifecycleJob;
+            await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
+            {
+                schoolEvent.Status = EventStatus.Published;
+                schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                lifecycleJob = await EnqueueEventLifecycleNotificationAsync(
+                    schoolEvent,
+                    NotificationJobType.EventPublished,
+                    cancellationToken);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            await _notificationOutbox.SignalInsertedJobsAsync([lifecycleJob.Id], cancellationToken);
         }
 
         return Ok(ToEventResponse(schoolEvent));
@@ -828,11 +900,22 @@ public sealed class EventsController(
 
         if (schoolEvent.Status != EventStatus.Cancelled)
         {
-            schoolEvent.Status = EventStatus.Cancelled;
-            schoolEvent.IsCheckInOpen = false;
-            schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
-            await _dbContext.SaveChangesAsync(cancellationToken);
-            await EnqueueEventLifecycleNotificationAsync(schoolEvent, NotificationJobType.EventCancelled, cancellationToken);
+            NotificationJob lifecycleJob;
+            await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
+            {
+                schoolEvent.Status = EventStatus.Cancelled;
+                schoolEvent.IsCheckInOpen = false;
+                schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                lifecycleJob = await EnqueueEventLifecycleNotificationAsync(
+                    schoolEvent,
+                    NotificationJobType.EventCancelled,
+                    cancellationToken);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            await _notificationOutbox.SignalInsertedJobsAsync([lifecycleJob.Id], cancellationToken);
         }
 
         return Ok(ToEventResponse(schoolEvent));
@@ -1202,14 +1285,61 @@ public sealed class EventsController(
         }
     }
 
-    private async Task EnqueueRegistrationNotificationAsync(
+    private async Task<(UserRole? Role, Guid? UserId)> GetOptionalCallerContextAsync(CancellationToken cancellationToken)
+    {
+        if (User.Identity?.IsAuthenticated != true)
+        {
+            return (null, null);
+        }
+
+        var userId = GetAuthenticatedUserId();
+        var role = await _userRoleCache.GetRoleAsync(userId, cancellationToken);
+        return (role, userId);
+    }
+
+    private static IQueryable<SchoolEvent> ApplyEventVisibilityFilter(
+        IQueryable<SchoolEvent> query,
+        UserRole? role,
+        Guid? userId)
+    {
+        if (role == UserRole.SuperAdmin)
+        {
+            return query;
+        }
+
+        if (role == UserRole.Organizer && userId.HasValue)
+        {
+            return query.Where(schoolEvent =>
+                schoolEvent.Status == EventStatus.Published
+                || schoolEvent.OrganizerId == userId.Value);
+        }
+
+        return query.Where(schoolEvent => schoolEvent.Status == EventStatus.Published);
+    }
+
+    private static bool CanViewEvent(SchoolEvent schoolEvent, UserRole? role, Guid? userId)
+    {
+        if (role == UserRole.SuperAdmin)
+        {
+            return true;
+        }
+
+        if (role == UserRole.Organizer && userId.HasValue && schoolEvent.OrganizerId == userId.Value)
+        {
+            return true;
+        }
+
+        return schoolEvent.Status == EventStatus.Published;
+    }
+
+    private async Task<NotificationJob> EnqueueRegistrationNotificationAsync(
         Booking booking,
         SchoolEvent schoolEvent,
         int? waitlistPosition,
         CancellationToken cancellationToken)
     {
         var isWaitlisted = booking.Status == BookingStatus.Waitlisted;
-        await _notificationOutbox.EnqueueAsync(
+        return await _notificationOutbox.EnqueueAsync(
             new OutboxNotificationRequest(
                 isWaitlisted ? NotificationJobType.RegistrationWaitlisted : NotificationJobType.RegistrationConfirmed,
                 isWaitlisted ? $"Waitlisted for {schoolEvent.Title}" : $"Registration confirmed for {schoolEvent.Title}",
@@ -1230,13 +1360,13 @@ public sealed class EventsController(
             cancellationToken);
     }
 
-    private async Task EnqueueEventLifecycleNotificationAsync(
+    private async Task<NotificationJob> EnqueueEventLifecycleNotificationAsync(
         SchoolEvent schoolEvent,
         NotificationJobType type,
         CancellationToken cancellationToken)
     {
         var isCancelled = type == NotificationJobType.EventCancelled;
-        await _notificationOutbox.EnqueueAsync(
+        return await _notificationOutbox.EnqueueAsync(
             new OutboxNotificationRequest(
                 type,
                 isCancelled ? $"{schoolEvent.Title} was cancelled" : $"{schoolEvent.Title} was published",

@@ -59,81 +59,90 @@ public sealed class RegistrationsController(
         }
 
         var now = _timeProvider.GetUtcNow();
+        var stagedJobs = new List<NotificationJob>();
 
         // Cancel and promotion happen in one transaction so a freed confirmed seat is
         // immediately reassigned to the oldest waitlisted registration.
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-
-        var freedConfirmedSeat = booking.Status == BookingStatus.Confirmed;
-        Booking? promotedBooking = null;
-        booking.Status = BookingStatus.Cancelled;
-        booking.ConfirmedAtUtc = null;
-        booking.CancelledAtUtc = now;
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        if (freedConfirmedSeat)
+        await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            promotedBooking = await _dbContext.Bookings
-                .Where(currentBooking => currentBooking.EventId == booking.EventId && currentBooking.Status == BookingStatus.Waitlisted)
-                .OrderBy(currentBooking => currentBooking.CreatedAtUtc)
-                .ThenBy(currentBooking => currentBooking.Id)
-                .FirstOrDefaultAsync(cancellationToken);
+            var freedConfirmedSeat = booking.Status == BookingStatus.Confirmed;
+            Booking? promotedBooking = null;
+            booking.Status = BookingStatus.Cancelled;
+            booking.ConfirmedAtUtc = null;
+            booking.CancelledAtUtc = now;
 
-            if (promotedBooking is not null)
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            if (freedConfirmedSeat)
             {
-                promotedBooking.Status = BookingStatus.Confirmed;
-                promotedBooking.ConfirmedAtUtc = now;
-                promotedBooking.CancelledAtUtc = null;
-                await _dbContext.SaveChangesAsync(cancellationToken);
-            }
-        }
-        await transaction.CommitAsync(cancellationToken);
+                promotedBooking = await _dbContext.Bookings
+                    .Where(currentBooking => currentBooking.EventId == booking.EventId && currentBooking.Status == BookingStatus.Waitlisted)
+                    .OrderBy(currentBooking => currentBooking.CreatedAtUtc)
+                    .ThenBy(currentBooking => currentBooking.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
 
-        var schoolEvent = await _dbContext.Events
-            .AsNoTracking()
-            .FirstAsync(currentEvent => currentEvent.Id == booking.EventId, cancellationToken);
-
-        await _notificationOutbox.EnqueueAsync(
-            new OutboxNotificationRequest(
-                NotificationJobType.RegistrationCancelled,
-                $"Registration cancelled for {schoolEvent.Title}",
-                $"Your registration for {schoolEvent.Title} has been cancelled.",
-                $"booking:{booking.Id}:Cancelled",
-                booking.UserId,
-                booking.EventId,
-                booking.Id,
-                new
+                if (promotedBooking is not null)
                 {
-                    eventTitle = schoolEvent.Title,
-                    startsAtUtc = schoolEvent.StartsAtUtc,
-                    location = schoolEvent.Location
-                }),
-            cancellationToken);
+                    promotedBooking.Status = BookingStatus.Confirmed;
+                    promotedBooking.ConfirmedAtUtc = now;
+                    promotedBooking.CancelledAtUtc = null;
+                    await _dbContext.SaveChangesAsync(cancellationToken);
+                }
+            }
 
-        if (promotedBooking is not null)
-        {
-            await _notificationOutbox.EnqueueAsync(
+            var schoolEvent = await _dbContext.Events
+                .AsNoTracking()
+                .FirstAsync(currentEvent => currentEvent.Id == booking.EventId, cancellationToken);
+
+            stagedJobs.Add(await _notificationOutbox.EnqueueAsync(
                 new OutboxNotificationRequest(
-                    NotificationJobType.WaitlistPromoted,
-                    $"You have a spot for {schoolEvent.Title}",
-                    $"You were promoted from the waitlist and now have a confirmed spot for {schoolEvent.Title}.",
-                    $"booking:{promotedBooking.Id}:WaitlistPromoted",
-                    promotedBooking.UserId,
-                    promotedBooking.EventId,
-                    promotedBooking.Id,
+                    NotificationJobType.RegistrationCancelled,
+                    $"Registration cancelled for {schoolEvent.Title}",
+                    $"Your registration for {schoolEvent.Title} has been cancelled.",
+                    $"booking:{booking.Id}:Cancelled",
+                    booking.UserId,
+                    booking.EventId,
+                    booking.Id,
                     new
                     {
                         eventTitle = schoolEvent.Title,
                         startsAtUtc = schoolEvent.StartsAtUtc,
                         location = schoolEvent.Location
                     }),
-                cancellationToken);
+                cancellationToken));
+
+            if (promotedBooking is not null)
+            {
+                stagedJobs.Add(await _notificationOutbox.EnqueueAsync(
+                    new OutboxNotificationRequest(
+                        NotificationJobType.WaitlistPromoted,
+                        $"You have a spot for {schoolEvent.Title}",
+                        $"You were promoted from the waitlist and now have a confirmed spot for {schoolEvent.Title}.",
+                        $"booking:{promotedBooking.Id}:WaitlistPromoted",
+                        promotedBooking.UserId,
+                        promotedBooking.EventId,
+                        promotedBooking.Id,
+                        new
+                        {
+                            eventTitle = schoolEvent.Title,
+                            startsAtUtc = schoolEvent.StartsAtUtc,
+                            location = schoolEvent.Location
+                        }),
+                    cancellationToken));
+            }
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            if (freedConfirmedSeat)
+            {
+                await EnqueueWaitlistPositionUpdatesAsync(schoolEvent, cancellationToken);
+            }
         }
 
-        if (freedConfirmedSeat)
+        if (stagedJobs.Count > 0)
         {
-            await EnqueueWaitlistPositionUpdatesAsync(schoolEvent, cancellationToken);
+            await _notificationOutbox.SignalInsertedJobsAsync(stagedJobs.Select(job => job.Id), cancellationToken);
         }
 
         return NoContent();

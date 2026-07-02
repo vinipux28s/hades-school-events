@@ -1,6 +1,83 @@
-@api_HostAddress = http://localhost:5090
+@apiHost = http://localhost:8080
+@accessToken = {{login.response.body.accessToken}}
 
-GET {{api_HostAddress}}/weatherforecast/
-Accept: application/json
+### Health
+GET {{apiHost}}/health
 
-###
+### Readiness
+GET {{apiHost}}/ready
+
+### Register (student role enforced server-side)
+# @name register
+POST {{apiHost}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "student.demo@school.local",
+  "password": "DemoPassword123!",
+  "displayName": "Demo Student"
+}
+
+### Login
+# @name login
+POST {{apiHost}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "student.demo@school.local",
+  "password": "DemoPassword123!"
+}
+
+### Current profile
+GET {{apiHost}}/api/users/me
+Authorization: Bearer {{accessToken}}
+
+### Published events (students and anonymous callers only see published rows)
+GET {{apiHost}}/api/events
+
+### My registrations
+GET {{apiHost}}/api/registrations/me
+Authorization: Bearer {{accessToken}}
+
+### Register for an event
+@eventId = 00000000-0000-0000-0000-000000000001
+POST {{apiHost}}/api/events/{{eventId}}/registrations
+Authorization: Bearer {{accessToken}}
+
+### Cancel my registration
+@registrationId = 00000000-0000-0000-0000-000000000002
+DELETE {{apiHost}}/api/registrations/{{registrationId}}
+Authorization: Bearer {{accessToken}}
+
+### Organizer: create draft event
+POST {{apiHost}}/api/events
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "title": "Intro to Robotics",
+  "description": "Hands-on workshop for beginners.",
+  "category": "Workshop",
+  "startsAtUtc": "2026-07-15T10:00:00Z",
+  "endsAtUtc": "2026-07-15T12:00:00Z",
+  "location": "Lab 204",
+  "capacity": 30,
+  "status": "Draft",
+  "images": []
+}
+
+### Organizer: publish event
+POST {{apiHost}}/api/events/{{eventId}}/publish
+Authorization: Bearer {{accessToken}}
+
+### Organizer: cancel event
+POST {{apiHost}}/api/events/{{eventId}}/cancel
+Authorization: Bearer {{accessToken}}
+
+### Organizer: confirmed registrations
+GET {{apiHost}}/api/events/{{eventId}}/registrations
+Authorization: Bearer {{accessToken}}
+
+### Organizer: waitlist (FIFO)
+GET {{apiHost}}/api/events/{{eventId}}/waitlist
+Authorization: Bearer {{accessToken}}
