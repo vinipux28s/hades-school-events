@@ -144,19 +144,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          # 1. Generate an ad-hoc throwaway signing keystore identity
-          KEYSTORE="${RUNNER_TEMP}/hades-signing.keystore"
-          rm -f "$KEYSTORE"
-          keytool -genkeypair -v \
-            -keystore "$KEYSTORE" \
-            -alias hadeskey \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass androidpass \
-            -keypass androidpass \
-            -dname "CN=Hades, O=HadesDev, C=US" \
-            -noprompt
+          # 1. Generate an ad-hoc throwaway signing keypair (OpenSSL avoids keytool CI quirks).
+          SIGNING_DIR="${RUNNER_TEMP}/hades-signing"
+          mkdir -p "$SIGNING_DIR"
+          openssl genrsa -out "$SIGNING_DIR/key.pem" 2048
+          openssl req -new -x509 \
+            -key "$SIGNING_DIR/key.pem" \
+            -out "$SIGNING_DIR/cert.pem" \
+            -days 10000 \
+            -subj "/CN=Hades/O=HadesDev/C=US"
+          openssl pkcs8 -topk8 -inform PEM -outform DER \
+            -in "$SIGNING_DIR/key.pem" \
+            -out "$SIGNING_DIR/key.pk8" \
+            -nocrypt
 
           # 2. Find the arm64-v8a release APK, align it, then sign it with V2/V3 enabled.
           APK_DIR="school-events-app/client/src-tauri/gen/android/app/build/outputs/apk"
@@ -176,9 +176,8 @@ jobs:
             --v1-signing-enabled false \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --ks "$KEYSTORE" \
-            --ks-pass pass:androidpass \
-            --key-pass pass:androidpass \
+            --key "$SIGNING_DIR/key.pk8" \
+            --cert "$SIGNING_DIR/cert.pem" \
             --out "$SIGNED_APK" \
             "$ALIGNED_APK"
 
