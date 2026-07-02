@@ -9,8 +9,8 @@
 
   <ItemGroup>
     <PackageReference Include="dotenv.net" Version="4.0.2" />
-    <PackageReference Include="MailKit" Version="4.17.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />
     <PackageReference Include="Npgsql" Version="10.0.0-rc.1" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0-preview.7" />
     <PackageReference Include="StackExchange.Redis" Version="2.10.1" />

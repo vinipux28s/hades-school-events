@@ -4,7 +4,6 @@ using api.Data;
 using api.Data.Entities;
 using api.Data.Enums;
 using api.Services.Notifications;
-using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -472,9 +471,15 @@ public sealed class Worker(
         }
 
         var segments = job.IdempotencyKey.Split(':', 3, StringSplitOptions.RemoveEmptyEntries);
-        return segments.Length >= 2
+        if (segments.Length >= 2
             && string.Equals(segments[0], "email-retry", StringComparison.Ordinal)
-            && Guid.TryParse(segments[1], out sourceJobId);
+            && Guid.TryParse(segments[1], out sourceJobId))
+        {
+            return true;
+        }
+
+        sourceJobId = default;
+        return false;
     }
 
     private async Task RunOrganizerStatsSweepAsync(CancellationToken stoppingToken)
@@ -862,7 +867,7 @@ public sealed class Worker(
                 catch (Exception exception) when (exception is IOException
                     or TimeoutException
                     or TaskCanceledException
-                    or SmtpCommandException)
+                    or HttpRequestException)
                 {
                     emailError = exception.Message;
                     logger.LogWarning(

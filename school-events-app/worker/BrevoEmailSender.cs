@@ -1,17 +1,25 @@
+using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using api.Data.Entities;
-using MailKit.Net.Smtp;
-using MailKit.Security;
 using Microsoft.Extensions.Options;
-using MimeKit;
 
 namespace worker;
 
-public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : IEmailSender
+public sealed class BrevoEmailSender(
+    IHttpClientFactory httpClientFactory,
+    IOptionsMonitor<BrevoOptions> brevoOptions) : IEmailSender
 {
-    private const string LogoContentId = "logo_img";
+    public const string HttpClientName = "brevo";
+
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly IOptionsMonitor<SmtpOptions> _smtpOptions = smtpOptions;
+    private static readonly JsonSerializerOptions RequestJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
+    private readonly IOptionsMonitor<BrevoOptions> _brevoOptions = brevoOptions;
 
     public async Task SendAsync(
         NotificationJob job,
@@ -20,58 +28,50 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
         string clientBaseUrl,
         CancellationToken cancellationToken)
     {
-        var options = _smtpOptions.CurrentValue;
+        var options = _brevoOptions.CurrentValue;
         if (!options.IsConfigured())
         {
-            throw new InvalidOperationException("SMTP settings are incomplete.");
+            throw new InvalidOperationException("Brevo settings are incomplete.");
         }
 
-        var message = new MimeMessage();
-        message.From.Add(new MailboxAddress(options.FromName, options.FromEmail));
-        message.To.Add(new MailboxAddress(
-            string.IsNullOrWhiteSpace(recipient.DisplayName) ? recipient.Email : recipient.DisplayName,
-            recipient.Email));
-        message.Subject = job.Subject;
-        var logoPath = TryResolveLogoPath();
-
-        var bodyBuilder = new BodyBuilder
+        var recipientName = string.IsNullOrWhiteSpace(recipient.DisplayName)
+            ? recipient.Email
+            : recipient.DisplayName;
+        var payload = new BrevoSendEmailRequest
         {
-            HtmlBody = BuildHtmlBody(job, recipient, inboxMessageId, clientBaseUrl, logoPath)
+            Sender = new BrevoEmailAddress(options.FromName, options.FromEmail),
+            To = [new BrevoEmailAddress(recipientName, recipient.Email)],
+            Subject = job.Subject,
+            HtmlContent = BuildHtmlBody(job, recipient, inboxMessageId, clientBaseUrl)
         };
 
-        if (logoPath is not null)
+        using var request = new HttpRequestMessage(HttpMethod.Post, "v3/smtp/email");
+        request.Headers.TryAddWithoutValidation("api-key", options.ApiKey);
+        request.Content = JsonContent.Create(payload, options: RequestJsonOptions);
+
+        var client = _httpClientFactory.CreateClient(HttpClientName);
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (response.IsSuccessStatusCode)
         {
-            var logo = bodyBuilder.LinkedResources.Add(logoPath);
-            logo.ContentId = LogoContentId;
-            logo.ContentType.MediaType = "image";
-            logo.ContentType.MediaSubtype = "png";
-            logo.ContentDisposition = new ContentDisposition(ContentDisposition.Inline);
+            return;
         }
 
-        message.Body = bodyBuilder.ToMessageBody();
-
-        using var client = new SmtpClient();
-        await client.ConnectAsync(options.Host, options.Port, SecureSocketOptions.StartTls, cancellationToken);
-        await client.AuthenticateAsync(options.Username, options.Password, cancellationToken);
-        await client.SendAsync(message, cancellationToken);
-        await client.DisconnectAsync(true, cancellationToken);
+        var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+        throw new BrevoEmailDeliveryException((int)response.StatusCode, responseBody);
     }
 
     private static string BuildHtmlBody(
         NotificationJob job,
         User recipient,
         Guid inboxMessageId,
-        string clientBaseUrl,
-        string? logoPath)
+        string clientBaseUrl)
     {
         var details = TryExtractDetails(job.PayloadJson);
         var eventTitle = details.TryGetValue("eventTitle", out var title) ? title : null;
         var startsAt = details.TryGetValue("startsAtUtc", out var startsAtUtc) ? startsAtUtc : null;
         var location = details.TryGetValue("location", out var locationValue) ? locationValue : null;
         var notificationUrl = $"{clientBaseUrl}/dashboard/activity/notification?id={inboxMessageId}";
-        var logoMarkup = logoPath is null
-            ? """<div style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;">Hades Events Center</div>"""
-            : $"""<img src="cid:{LogoContentId}" alt="Hades" style="display:block;height:44px;width:auto;" />""";
+        var logoMarkup = TryBuildLogoMarkup();
 
         return $"""
         <!DOCTYPE html>
@@ -106,10 +106,17 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
         """;
     }
 
-    private static string? TryResolveLogoPath()
+    private static string TryBuildLogoMarkup()
     {
         var logoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Hades_White_Logo.png");
-        return File.Exists(logoPath) ? logoPath : null;
+        if (!File.Exists(logoPath))
+        {
+            return """<div style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;">Hades Events Center</div>""";
+        }
+
+        var logoBytes = File.ReadAllBytes(logoPath);
+        var logoBase64 = Convert.ToBase64String(logoBytes);
+        return $"""<img src="data:image/png;base64,{logoBase64}" alt="Hades" style="display:block;height:44px;width:auto;" />""";
     }
 
     private static Dictionary<string, string> TryExtractDetails(string payloadJson)
@@ -188,4 +195,17 @@ public sealed class SmtpEmailSender(IOptionsMonitor<SmtpOptions> smtpOptions) : 
     {
         return System.Net.WebUtility.HtmlEncode(value);
     }
+
+    private sealed record BrevoSendEmailRequest
+    {
+        public required BrevoEmailAddress Sender { get; init; }
+
+        public required IReadOnlyList<BrevoEmailAddress> To { get; init; }
+
+        public required string Subject { get; init; }
+
+        public required string HtmlContent { get; init; }
+    }
+
+    private sealed record BrevoEmailAddress(string Name, string Email);
 }

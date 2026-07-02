@@ -15,11 +15,16 @@ builder.Services.AddDbContext<SchoolEventsDbContext>(options =>
         w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
 });
 builder.Services
-    .AddOptions<SmtpOptions>()
-    .Bind(builder.Configuration.GetSection(SmtpOptions.SectionName));
+    .AddOptions<BrevoOptions>()
+    .Bind(builder.Configuration.GetSection(BrevoOptions.SectionName));
 builder.Services
     .AddOptions<AppOptions>()
     .Bind(builder.Configuration.GetSection(AppOptions.SectionName));
+builder.Services.AddHttpClient(BrevoEmailSender.HttpClientName, client =>
+{
+    client.BaseAddress = new Uri("https://api.brevo.com/");
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+});
 var redisConnectionString = builder.Configuration["Redis:ConnectionString"];
 if (!string.IsNullOrWhiteSpace(redisConnectionString))
 {
@@ -27,7 +32,7 @@ if (!string.IsNullOrWhiteSpace(redisConnectionString))
         ConnectionMultiplexer.Connect(redisConnectionString));
 }
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddSingleton<IEmailSender, BrevoEmailSender>();
 builder.Services.AddHostedService<Worker>();
 
 var host = builder.Build();
