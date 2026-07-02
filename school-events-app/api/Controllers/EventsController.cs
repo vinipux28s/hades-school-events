@@ -739,6 +739,7 @@ public sealed class EventsController(
             await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
             await _dbContext.Database.ExecuteSqlRawAsync("LOCK TABLE bookings IN ACCESS EXCLUSIVE MODE", cancellationToken);
 
+            await _dbContext.SaveChangesAsync(cancellationToken);
             resizeOutcome = await ApplyCapacityResizeAsync(schoolEvent, originalCapacity, now, cancellationToken);
             await _dbContext.SaveChangesAsync(cancellationToken);
 
