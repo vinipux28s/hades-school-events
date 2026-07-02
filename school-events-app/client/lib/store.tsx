@@ -947,6 +947,7 @@ function useNotificationStream({
         const shouldMergeRegistration =
           notification.type === "RegistrationConfirmed" ||
           notification.type === "RegistrationWaitlisted" ||
+          notification.type === "RegistrationAttended" ||
           notification.type === "WaitlistPromoted" ||
           notification.type === "WaitlistPositionChanged"
 
@@ -1031,6 +1032,7 @@ function useNotificationStream({
         const payload = JSON.parse((event as MessageEvent<string>).data) as {
           eventId: string
           confirmedCount?: number
+          attendedCount?: number
           waitlistCount?: number
         }
         if (!payload || !payload.eventId) return
@@ -1049,6 +1051,10 @@ function useNotificationStream({
                 typeof payload.confirmedCount === "number"
                   ? payload.confirmedCount
                   : existingEvent.confirmedCount,
+              attendedCount:
+                typeof payload.attendedCount === "number"
+                  ? payload.attendedCount
+                  : existingEvent.attendedCount,
               waitlistCount:
                 typeof payload.waitlistCount === "number"
                   ? payload.waitlistCount
@@ -1064,6 +1070,7 @@ function useNotificationStream({
             mutation: "event_stats_changed",
             eventId: payload.eventId,
             confirmedCount: payload.confirmedCount,
+            attendedCount: payload.attendedCount,
             waitlistCount: payload.waitlistCount,
           })
           return {
@@ -1085,6 +1092,10 @@ function useNotificationStream({
                 typeof payload.confirmedCount === "number"
                   ? payload.confirmedCount
                   : existingEvent.confirmedCount,
+              attendedCount:
+                typeof payload.attendedCount === "number"
+                  ? payload.attendedCount
+                  : existingEvent.attendedCount,
               waitlistCount:
                 typeof payload.waitlistCount === "number"
                   ? payload.waitlistCount
@@ -1612,6 +1623,10 @@ function mapRegistrationStatusFromNotification(
 
   if (notificationType === "RegistrationWaitlisted" || notificationType === "WaitlistPositionChanged") {
     return "WAITLISTED"
+  }
+
+  if (notificationType === "RegistrationAttended") {
+    return "ATTENDED"
   }
 
   if (notificationType === "RegistrationCancelled") {

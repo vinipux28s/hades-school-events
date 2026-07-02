@@ -58,10 +58,12 @@ export interface SchoolEvent {
   createdAt: string
   updatedAt: string
   confirmedCount: number
+  attendedCount: number
   waitlistCount: number
+  isCheckInOpen: boolean
 }
 
-export type RegistrationStatus = "CONFIRMED" | "WAITLISTED" | "CANCELLED"
+export type RegistrationStatus = "CONFIRMED" | "WAITLISTED" | "CANCELLED" | "ATTENDED"
 
 export interface Registration {
   id: string
@@ -76,6 +78,28 @@ export interface Registration {
   startsAt?: string
   endsAt?: string
   location?: string
+}
+
+export interface RegistrationTicket {
+  registrationId: string
+  eventId: string
+  status: RegistrationStatus
+  isCheckInOpen: boolean
+  payload?: string
+  generatedAt: string
+  expiresAt: string
+  refreshIntervalSeconds: number
+  confirmedCount: number
+  attendedCount: number
+  waitlistCount: number
+}
+
+export interface CheckInResult {
+  eventId: string
+  registration: Registration
+  confirmedCount: number
+  attendedCount: number
+  waitlistCount: number
 }
 
 export type JobType =
@@ -132,6 +156,8 @@ export type NotificationType =
   | "OrganizerRegistrationAlert"
   | "UserRoleDemoted"
   | "UserRegistered"
+  | "RegistrationAttended"
+  | "CheckInOpened"
   | "WaitlistPositionChanged"
 
 export type OrganizerStatsFrequency = "Instant" | "Batch10" | "Batch100" | "Hourly2" | "Disabled"
@@ -210,6 +236,30 @@ export type EventApiResponse = {
   createdAtUtc: unknown
   updatedAtUtc: unknown
   confirmedCount?: unknown
+  attendedCount?: unknown
+  waitlistCount?: unknown
+  isCheckInOpen?: unknown
+}
+
+export type RegistrationTicketApiResponse = {
+  registrationId?: unknown
+  eventId?: unknown
+  status?: unknown
+  isCheckInOpen?: unknown
+  payload?: unknown
+  generatedAtUtc?: unknown
+  expiresAtUtc?: unknown
+  refreshIntervalSeconds?: unknown
+  confirmedCount?: unknown
+  attendedCount?: unknown
+  waitlistCount?: unknown
+}
+
+export type CheckInResultApiResponse = {
+  eventId?: unknown
+  registration?: unknown
+  confirmedCount?: unknown
+  attendedCount?: unknown
   waitlistCount?: unknown
 }
 

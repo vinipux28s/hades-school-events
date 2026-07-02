@@ -513,6 +513,7 @@ public sealed class EventsController(
             schoolEvent.IsCheckInOpen = true;
             schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
             await _dbContext.SaveChangesAsync(cancellationToken);
+            await EnqueueCheckInOpenedNotificationAsync(schoolEvent, cancellationToken);
         }
 
         var (confirmedCount, attendedCount, waitlistCount) = await GetEventAttendanceCountsAsync(id, cancellationToken);
@@ -864,7 +865,8 @@ public sealed class EventsController(
 
     private static bool CanStartCheckIn(SchoolEvent schoolEvent, UserRole? currentRole, Guid currentUserId)
     {
-        return currentRole == UserRole.Organizer && schoolEvent.OrganizerId == currentUserId;
+        return currentRole == UserRole.SuperAdmin
+            || (currentRole == UserRole.Organizer && schoolEvent.OrganizerId == currentUserId);
     }
 
     private static bool TryMapBookingConflict(DbUpdateException exception, out string detail)
@@ -1120,6 +1122,7 @@ public sealed class EventsController(
 
         booking.Status = BookingStatus.Attended;
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EnqueueRegistrationAttendedNotificationAsync(booking, schoolEvent, cancellationToken);
 
         var (confirmedCount, attendedCount, waitlistCount) = await GetEventAttendanceCountsAsync(schoolEvent.Id, cancellationToken);
         return Ok(
@@ -1243,6 +1246,54 @@ public sealed class EventsController(
                     category = schoolEvent.Category,
                     capacity = schoolEvent.Capacity,
                     updatedAtUtc = schoolEvent.UpdatedAtUtc
+                }),
+            cancellationToken);
+    }
+
+    private async Task EnqueueCheckInOpenedNotificationAsync(
+        SchoolEvent schoolEvent,
+        CancellationToken cancellationToken)
+    {
+        await _notificationOutbox.EnqueueAsync(
+            new OutboxNotificationRequest(
+                NotificationJobType.CheckInOpened,
+                $"Check-in opened for {schoolEvent.Title}",
+                $"The organizer has opened check-in for {schoolEvent.Title}.",
+                $"event:{schoolEvent.Id}:checkin-opened:{schoolEvent.UpdatedAtUtc.ToUnixTimeMilliseconds()}",
+                EventId: schoolEvent.Id,
+                Payload: new
+                {
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    location = schoolEvent.Location,
+                    isCheckInOpen = schoolEvent.IsCheckInOpen
+                }),
+            cancellationToken);
+    }
+
+    private async Task EnqueueRegistrationAttendedNotificationAsync(
+        Booking booking,
+        SchoolEvent schoolEvent,
+        CancellationToken cancellationToken)
+    {
+        await _notificationOutbox.EnqueueAsync(
+            new OutboxNotificationRequest(
+                NotificationJobType.RegistrationAttended,
+                $"Checked in to {schoolEvent.Title}",
+                $"Your ticket was verified successfully for {schoolEvent.Title}. Enjoy the event.",
+                $"booking:{booking.Id}:attended",
+                booking.UserId,
+                schoolEvent.Id,
+                booking.Id,
+                new
+                {
+                    bookingId = booking.Id,
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    endsAtUtc = schoolEvent.EndsAtUtc,
+                    location = schoolEvent.Location,
+                    status = booking.Status.ToString(),
+                    checkedInAtUtc = _timeProvider.GetUtcNow()
                 }),
             cancellationToken);
     }

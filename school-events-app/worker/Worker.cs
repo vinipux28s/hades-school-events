@@ -308,9 +308,13 @@ public sealed class Worker(
                 logger.LogDebug("Job {JobId} delivering to user {UserId}", job.Id, job.UserId.Value);
                 await DeliverToUserAsync(dbContext, job, job.UserId.Value, cancellationToken);
             }
-            else
+            else if (job.Type != NotificationJobType.CheckInOpened)
             {
                 logger.LogWarning("Notification job {JobId} has no recipient or fan-out target.", job.Id);
+            }
+            else
+            {
+                logger.LogDebug("Job {JobId} is a telemetry-only check-in update.", job.Id);
             }
 
             await PublishTelemetryAsync(dbContext, job, cancellationToken);
@@ -762,11 +766,20 @@ public sealed class Worker(
                     cancellationToken);
                 break;
 
+            case NotificationJobType.CheckInOpened:
+                await PublishEventSnapshotAsync(
+                    dbContext,
+                    job.EventId.Value,
+                    RealtimeEventNames.EventUpdated,
+                    cancellationToken);
+                break;
+
             case NotificationJobType.RegistrationConfirmed:
             case NotificationJobType.RegistrationWaitlisted:
             case NotificationJobType.RegistrationCancelled:
             case NotificationJobType.WaitlistPromoted:
             case NotificationJobType.WaitlistPositionChanged:
+            case NotificationJobType.RegistrationAttended:
                 await PublishEventStatsChangedAsync(dbContext, job.EventId.Value, cancellationToken);
                 break;
         }
@@ -791,6 +804,9 @@ public sealed class Worker(
 
         var confirmedCount = await dbContext.Bookings.CountAsync(
             booking => booking.EventId == eventId && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+        var attendedCount = await dbContext.Bookings.CountAsync(
+            booking => booking.EventId == eventId && booking.Status == BookingStatus.Attended,
             cancellationToken);
         var waitlistCount = await dbContext.Bookings.CountAsync(
             booking => booking.EventId == eventId && booking.Status == BookingStatus.Waitlisted,
@@ -818,7 +834,9 @@ public sealed class Worker(
                 .ToList(),
             capacity = schoolEvent.Capacity,
             confirmedCount,
+            attendedCount,
             waitlistCount,
+            isCheckInOpen = schoolEvent.IsCheckInOpen,
             status = schoolEvent.Status.ToString(),
             createdAtUtc = schoolEvent.CreatedAtUtc,
             updatedAtUtc = schoolEvent.UpdatedAtUtc
@@ -839,6 +857,9 @@ public sealed class Worker(
         var confirmedCount = await dbContext.Bookings.CountAsync(
             booking => booking.EventId == eventId && booking.Status == BookingStatus.Confirmed,
             cancellationToken);
+        var attendedCount = await dbContext.Bookings.CountAsync(
+            booking => booking.EventId == eventId && booking.Status == BookingStatus.Attended,
+            cancellationToken);
         var waitlistCount = await dbContext.Bookings.CountAsync(
             booking => booking.EventId == eventId && booking.Status == BookingStatus.Waitlisted,
             cancellationToken);
@@ -850,6 +871,7 @@ public sealed class Worker(
             {
                 eventId,
                 confirmedCount,
+                attendedCount,
                 waitlistCount
             },
             cancellationToken);
@@ -889,6 +911,7 @@ public sealed class Worker(
             or NotificationJobType.EventReminder
             or NotificationJobType.EventUpdated
             or NotificationJobType.EventCancelled
+            or NotificationJobType.RegistrationAttended
             or NotificationJobType.UserRegistered;
     }
 
@@ -896,7 +919,8 @@ public sealed class Worker(
     {
         return jobType is NotificationJobType.EventUpdated
             or NotificationJobType.EventCancelled
-            or NotificationJobType.WaitlistPromoted;
+            or NotificationJobType.WaitlistPromoted
+            or NotificationJobType.RegistrationAttended;
     }
 
     private static bool ShouldForceInApp(NotificationJobType jobType)
@@ -904,6 +928,7 @@ public sealed class Worker(
         return jobType is NotificationJobType.EventCancelled
             or NotificationJobType.EventUpdated
             or NotificationJobType.WaitlistPromoted
+            or NotificationJobType.RegistrationAttended
             or NotificationJobType.OrganizerRegistrationAlert;
     }
 
