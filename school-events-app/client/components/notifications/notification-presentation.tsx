@@ -86,6 +86,13 @@ const NOTIFICATION_PRESENTATION: Record<NotificationType, NotificationPresentati
     badgeClassName: "border-indigo-400/30 bg-indigo-400/10 text-indigo-100",
     iconClassName: "text-indigo-200",
   },
+  OrganizerRegistrationAlert: {
+    icon: UserPlus,
+    label: "Organizer alert",
+    accentClassName: "bg-cyan-500",
+    badgeClassName: "border-cyan-400/30 bg-cyan-400/10 text-cyan-100",
+    iconClassName: "text-cyan-200",
+  },
   UserRoleDemoted: {
     icon: ShieldAlert,
     label: "Security update",

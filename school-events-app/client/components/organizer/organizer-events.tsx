@@ -7,6 +7,7 @@ import {
   ApiError,
   confirmedCount,
   useStore,
+  waitlistCount,
   waitlistFor,
 } from "@/lib/store"
 import type { SchoolEvent } from "@/lib/types"
@@ -18,7 +19,6 @@ import { EventStatusBadge } from "@/components/status-badge"
 import { formatDateRange } from "@/lib/format"
 import { isUrl } from "@/lib/url"
 import { EventFormDialog } from "@/components/organizer/event-form-dialog"
-import { EventRegistrationsDialog } from "@/components/organizer/event-registrations-dialog"
 import { OrganizerEventDetail } from "@/components/organizer/organizer-event-detail"
 import { StudentPreviewDialog } from "@/components/organizer/student-preview-dialog"
 import { ConfirmDialog } from "@/components/confirm-dialog"
@@ -28,7 +28,6 @@ export function OrganizerEvents() {
   const { state, currentUser, publishEvent, cancelEvent, loadOrganizerCollections, route, navigate } = useStore()
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<SchoolEvent | null>(null)
-  const [viewingRegs, setViewingRegs] = useState<SchoolEvent | null>(null)
   const [previewing, setPreviewing] = useState<SchoolEvent | null>(null)
   const [publishing, setPublishing] = useState<SchoolEvent | null>(null)
   const [cancelling, setCancelling] = useState<SchoolEvent | null>(null)
@@ -121,19 +120,6 @@ export function OrganizerEvents() {
     }
   }
 
-  const handleViewRegistrations = async (event: SchoolEvent) => {
-    setActionId(event.id)
-    try {
-      await loadOrganizerCollections(event.id)
-      setViewingRegs(event)
-    } catch (err) {
-      if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
-      else toast.error("Could not load registrations.")
-    } finally {
-      setActionId("")
-    }
-  }
-
   const openEvent = (eventId: string) => {
     setSelectedEventId(eventId)
     if (!isWideLayout) {
@@ -187,7 +173,7 @@ export function OrganizerEvents() {
           >
             {myEvents.map((event) => {
               const confirmed = confirmedCount(state, event.id)
-              const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
+              const waitCount = waitlistCount(state, event.id)
               return (
                 <Card
                   key={event.id}
@@ -278,15 +264,6 @@ export function OrganizerEvents() {
                 onClose={() => setIsPreviewOpen(false)}
                 actionSlot={
                   <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void handleViewRegistrations(selectedEvent)}
-                      disabled={selectedEvent.status === "DRAFT" || actionId === selectedEvent.id}
-                    >
-                      <Users data-icon="inline-start" />
-                      {actionId === selectedEvent.id ? "Loading..." : "Registrations"}
-                    </Button>
                     {selectedEvent.status === "DRAFT" && (
                       <>
                         <Button
@@ -335,13 +312,6 @@ export function OrganizerEvents() {
             if (route.startsWith("/events/new")) navigate(`/dashboard/manage?event=${id}`)
           }}
           event={editing}
-        />
-      )}
-      {viewingRegs && (
-        <EventRegistrationsDialog
-          open={Boolean(viewingRegs)}
-          onOpenChange={(o) => !o && setViewingRegs(null)}
-          event={viewingRegs}
         />
       )}
       {previewing && (

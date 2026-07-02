@@ -1,7 +1,7 @@
 "use client"
 
 import { CalendarClock, Eye, MapPin } from "lucide-react"
-import { confirmedCount, useStore, waitlistFor } from "@/lib/store"
+import { confirmedCount, useStore, waitlistCount } from "@/lib/store"
 import type { SchoolEvent } from "@/lib/types"
 import {
   Dialog,
@@ -26,7 +26,7 @@ interface Props {
 export function StudentPreviewDialog({ open, onOpenChange, event }: Props) {
   const { state } = useStore()
   const confirmed = confirmedCount(state, event.id)
-  const waitCount = waitlistFor(state, event.id).length
+  const waitCount = waitlistCount(state, event.id)
   const isFull = confirmed >= event.capacity
 
   return (

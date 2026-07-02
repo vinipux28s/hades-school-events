@@ -32,8 +32,8 @@ export function OrganizerEventDetail({
   onOpenStudentPreview,
   actionSlot,
 }: OrganizerEventDetailProps) {
-  const confirmedCountValue = Math.max(confirmed.length, event.confirmedCount)
-  const waitCount = waitlist.length || event.waitlistCount
+  const confirmedCountValue = event.confirmedCount
+  const waitCount = event.waitlistCount
 
   return (
     <Card className="gap-0 overflow-hidden pt-0">

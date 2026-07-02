@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { ArrowLeft, Pencil, Send, XCircle } from "lucide-react"
-import { ApiError, confirmedCount, useStore, waitlistFor } from "@/lib/store"
+import { ApiError, confirmedCount, useStore, waitlistCount, waitlistFor } from "@/lib/store"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { OrganizerEventDetail } from "@/components/organizer/organizer-event-detail"
@@ -114,7 +114,7 @@ export function OrganizerEventPage() {
         }
       />
       <div className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
-        Snapshot: {confirmedCount(state, event.id)}/{event.capacity} confirmed, {waitlistFor(state, event.id).length || event.waitlistCount} waitlisted.
+        Snapshot: {confirmedCount(state, event.id)}/{event.capacity} confirmed, {waitlistCount(state, event.id)} waitlisted.
       </div>
       <StudentPreviewDialog open={previewing} onOpenChange={setPreviewing} event={event} />
       <ConfirmDialog

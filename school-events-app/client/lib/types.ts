@@ -85,6 +85,7 @@ export type JobType =
   | "WaitlistPromoted"
   | "EventPublished"
   | "EventCancelled"
+  | "OrganizerRegistrationAlert"
 
 export type JobStatus = "pending" | "processing" | "sent" | "failed"
 
@@ -126,6 +127,7 @@ export type NotificationType =
   | "EventReminder"
   | "OrganizerMilestone"
   | "OrganizerStatsDigest"
+  | "OrganizerRegistrationAlert"
   | "UserRoleDemoted"
   | "UserRegistered"
   | "WaitlistPositionChanged"

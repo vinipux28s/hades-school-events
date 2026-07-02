@@ -8,7 +8,7 @@ import {
   activeRegistration,
   confirmedCount,
   useStore,
-  waitlistFor,
+  waitlistCount,
   waitlistPosition,
 } from "@/lib/store"
 import type { SchoolEvent } from "@/lib/types"
@@ -25,7 +25,19 @@ import { cn } from "@/lib/utils"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 
 export function StudentCatalog() {
-  const { state, currentUser, registerForEvent, cancelRegistration, filters, setFilters, refreshEvents, navigate, route } = useStore()
+  const {
+    state,
+    currentUser,
+    registerForEvent,
+    cancelRegistration,
+    filters,
+    setFilters,
+    refreshEvents,
+    navigate,
+    pendingPublishedEvents,
+    revealPendingPublishedEvents,
+    route,
+  } = useStore()
   const [actionId, setActionId] = useState("")
   const [selectedEventId, setSelectedEventId] = useState("")
   const [isPreviewOpen, setIsPreviewOpen] = useState(true)
@@ -163,6 +175,18 @@ export function StudentCatalog() {
         </p>
       </div>
 
+      {pendingPublishedEvents.length > 0 && (
+        <div className="sticky top-20 z-20 flex justify-center">
+          <button
+            type="button"
+            onClick={revealPendingPublishedEvents}
+            className="rounded-full border border-cyan-300/40 bg-cyan-500 px-5 py-2.5 text-sm font-semibold text-cyan-950 shadow-lg shadow-cyan-500/20 transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-xl animate-pulse"
+          >
+            ✨ New events have been posted. Click to view.
+          </button>
+        </div>
+      )}
+
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -222,7 +246,7 @@ export function StudentCatalog() {
           >
             {events.map((event) => {
               const confirmed = confirmedCount(state, event.id)
-              const waitCount = waitlistFor(state, event.id).length || event.waitlistCount
+              const waitCount = waitlistCount(state, event.id)
               const myReg = currentUser ? activeRegistration(state, event.id, currentUser.id) : undefined
               const pos = myReg ? waitlistPosition(state, myReg) : null
               const isCancelled = event.status === "CANCELLED"
@@ -319,7 +343,7 @@ export function StudentCatalog() {
               <StudentEventDetail
                 event={selectedEvent}
                 confirmed={confirmedCount(state, selectedEvent.id)}
-                waitlist={waitlistFor(state, selectedEvent.id).length || selectedEvent.waitlistCount}
+                waitlist={waitlistCount(state, selectedEvent.id)}
                 registration={selectedRegistration}
                 waitlistPosition={selectedWaitlistPosition}
                 busy={actionId === selectedEvent.id || actionId === selectedRegistration?.id}

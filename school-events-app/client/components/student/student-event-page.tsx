@@ -8,7 +8,7 @@ import {
   activeRegistration,
   confirmedCount,
   useStore,
-  waitlistFor,
+  waitlistCount,
   waitlistPosition,
 } from "@/lib/store"
 import { Button } from "@/components/ui/button"
@@ -142,7 +142,7 @@ export function StudentEventPage() {
       <StudentEventDetail
         event={event}
         confirmed={confirmedCount(state, event.id)}
-        waitlist={waitlistFor(state, event.id).length || event.waitlistCount}
+        waitlist={waitlistCount(state, event.id)}
         registration={registration}
         waitlistPosition={position}
         busy={actionId === event.id || actionId === registration?.id}

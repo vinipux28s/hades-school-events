@@ -381,7 +381,9 @@ export async function saveNotificationPreferences(auth: AuthState, preferences: 
 }
 
 export function buildNotificationStreamUrl(token: string) {
-  return `${apiBaseUrl}/api/notifications/stream?access_token=${encodeURIComponent(token)}`
+  const streamUrl = `${apiBaseUrl}/api/notifications/stream?access_token=${encodeURIComponent(token)}`
+  console.debug("SSE EventSource connection string", streamUrl)
+  return streamUrl
 }
 
 export function normalizeEvent(event: EventApiResponse): SchoolEvent {
