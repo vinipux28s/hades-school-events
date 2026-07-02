@@ -789,12 +789,17 @@ public sealed class Worker(
         logger.LogDebug("DeliverToUserAsync: job {JobId} to user {UserId} type {Type}", job.Id, userId, job.Type);
         var isEmailRetry = TryGetEmailRetrySourceJobId(job, out var sourceJobId);
         var preference = await GetOrCreatePreferenceAsync(dbContext, userId, cancellationToken);
-        var forceSecurityNotice = job.Type == NotificationJobType.UserRoleDemoted;
+        var isRoleChangeNotice = job.Type is NotificationJobType.UserRoleUpdated or NotificationJobType.UserRoleDemoted;
         var forceEmailDelivery = ShouldForceEmail(job.Type);
         var forceInAppDelivery = ShouldForceInApp(job.Type);
-        var sendEmail = isEmailRetry || forceEmailDelivery || (ShouldSendEmail(job.Type) && preference.EmailEnabled);
+        var sendEmail = isEmailRetry
+            || forceEmailDelivery
+            || (ShouldSendEmail(job.Type) && preference.EmailEnabled)
+            || (isRoleChangeNotice && preference.RoleChangeNotifications && preference.EmailEnabled);
         var deliverInApp = !isEmailRetry
-            && (forceSecurityNotice || forceInAppDelivery || preference.PushEnabled);
+            && (forceInAppDelivery
+                || preference.PushEnabled
+                || (isRoleChangeNotice && preference.RoleChangeNotifications));
 
         NotificationInboxMessage? inboxMessage = null;
         if (sendEmail || deliverInApp)

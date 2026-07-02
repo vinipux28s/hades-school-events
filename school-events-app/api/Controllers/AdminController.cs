@@ -93,6 +93,11 @@ public sealed class AdminController(
             UserRole.Student.ToString(),
             UserRole.Organizer.ToString(),
             cancellationToken);
+        await EnqueueRoleChangeNotificationAsync(
+            user,
+            UserRole.Student,
+            UserRole.Organizer,
+            cancellationToken);
 
         return NoContent();
     }
@@ -144,25 +149,47 @@ public sealed class AdminController(
             previousRole.ToString(),
             request.Role.ToString(),
             cancellationToken);
-
-        if (previousRole == UserRole.Organizer && request.Role == UserRole.Student)
-        {
-            await _notificationOutbox.EnqueueAsync(
-                new OutboxNotificationRequest(
-                    NotificationJobType.UserRoleDemoted,
-                    "Organizer access removed",
-                    "Your organizer access was removed. Please sign in again to continue with student permissions.",
-                    $"user:{user.Id}:role-demoted:{user.UpdatedAtUtc.ToUnixTimeMilliseconds()}",
-                    user.Id,
-                    Payload: new
-                    {
-                        previousRole = previousRole.ToString(),
-                        currentRole = request.Role.ToString()
-                    }),
-                cancellationToken);
-        }
+        await EnqueueRoleChangeNotificationAsync(
+            user,
+            previousRole,
+            request.Role,
+            cancellationToken);
 
         return Ok(AdminUserResponse.FromEntity(user));
+    }
+
+    private async Task EnqueueRoleChangeNotificationAsync(
+        Data.Entities.User user,
+        UserRole previousRole,
+        UserRole currentRole,
+        CancellationToken cancellationToken)
+    {
+        var currentRoleLabel = FormatRoleLabel(currentRole);
+        await _notificationOutbox.EnqueueAsync(
+            new OutboxNotificationRequest(
+                NotificationJobType.UserRoleUpdated,
+                "Role updated",
+                $"Your role has been updated to {currentRoleLabel}.",
+                $"user:{user.Id}:role-updated:{user.UpdatedAtUtc.ToUnixTimeMilliseconds()}",
+                user.Id,
+                Payload: new
+                {
+                    previousRole = previousRole.ToString(),
+                    currentRole = currentRole.ToString(),
+                    currentRoleLabel
+                }),
+            cancellationToken);
+    }
+
+    private static string FormatRoleLabel(UserRole role)
+    {
+        return role switch
+        {
+            UserRole.Student => "Student",
+            UserRole.Organizer => "Organizer",
+            UserRole.SuperAdmin => "Super Admin",
+            _ => role.ToString()
+        };
     }
 
     private Guid GetAuthenticatedUserId()

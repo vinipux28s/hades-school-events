@@ -18,5 +18,6 @@ public enum NotificationJobType
     EventUpdated = 14,
     CheckInOpened = 15,
     RegistrationAttended = 16,
-    RegistrationDemotedToWaitlist = 17
+    RegistrationDemotedToWaitlist = 17,
+    UserRoleUpdated = 18
 }

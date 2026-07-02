@@ -12,6 +12,7 @@ public static class NotificationMetadata
             NotificationJobType.RegistrationWaitlisted => "hourglass",
             NotificationJobType.WaitlistPromoted => "rocket",
             NotificationJobType.UserRoleDemoted => "shield-alert",
+            NotificationJobType.UserRoleUpdated => "shield-alert",
             NotificationJobType.EventCancelled => "calendar-x",
             NotificationJobType.EventUpdated => "calendar-sync",
             NotificationJobType.EventReminder => "bell",
