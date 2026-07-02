@@ -189,8 +189,23 @@ public sealed class NotificationsController(
         var userChannel = RedisChannel.Literal(userChannelName);
         var telemetryChannelName = RealtimeChannelNames.EventsTelemetry;
         var telemetryChannel = RedisChannel.Literal(telemetryChannelName);
+        var userEmail = User.FindFirstValue(ClaimTypes.Email) ?? "unknown";
+        var userRole = User.FindFirstValue(ClaimTypes.Role) ?? "unknown";
+        var userAgent = Request.Headers.UserAgent.ToString();
+        var protocol = HttpContext.Request.Protocol;
+        var traceIdentifier = HttpContext.TraceIdentifier;
+        var requestPath = HttpContext.Request.Path.ToString();
+        var remoteIpAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-        _logger.LogInformation("SSE stream opened for user {UserId}", userId);
+        _logger.LogInformation(
+            "SSE EventSource stream initializing for user {UserId} Email={Email} Role={Role} TraceId={TraceId} Protocol={Protocol} RemoteIp={RemoteIp} UserAgent={UserAgent}",
+            userId,
+            userEmail,
+            userRole,
+            traceIdentifier,
+            protocol,
+            remoteIpAddress,
+            userAgent);
         Response.Headers.CacheControl = "no-cache";
         Response.Headers.Connection = "keep-alive";
         Response.Headers.Append("X-Accel-Buffering", "no");
@@ -198,13 +213,33 @@ public sealed class NotificationsController(
 
         using var writeLock = new SemaphoreSlim(1, 1);
         using var heartbeatTimer = new PeriodicTimer(HeartbeatInterval);
+        using var requestAbortedRegistration = HttpContext.RequestAborted.Register(() =>
+            _logger.LogWarning(
+                "SSE HttpContext.RequestAborted triggered for user {UserId}. TraceId={TraceId} Path={Path} Protocol={Protocol} RemoteIp={RemoteIp} Channels={UserChannel}|{TelemetryChannel}",
+                userId,
+                traceIdentifier,
+                requestPath,
+                protocol,
+                remoteIpAddress,
+                userChannelName,
+                telemetryChannelName));
 
         Action<RedisChannel, RedisValue> userHandler = (channel, message) =>
         {
+            _logger.LogInformation(
+                "Redis Pub/Sub callback pulled message on channel {Channel} for user {UserId}. ByteCount={ByteCount}",
+                channel.ToString(),
+                userId,
+                Encoding.UTF8.GetByteCount(message.ToString()));
             _ = ForwardRedisMessageAsync(userId, userChannelName, message, writeLock, streamCancellationToken);
         };
         Action<RedisChannel, RedisValue> telemetryHandler = (channel, message) =>
         {
+            _logger.LogInformation(
+                "Redis Pub/Sub callback pulled telemetry on channel {Channel} for user {UserId}. ByteCount={ByteCount}",
+                channel.ToString(),
+                userId,
+                Encoding.UTF8.GetByteCount(message.ToString()));
             _ = ForwardRedisMessageAsync(userId, telemetryChannelName, message, writeLock, streamCancellationToken);
         };
 
@@ -233,6 +268,16 @@ public sealed class NotificationsController(
         {
             await _subscriber.UnsubscribeAsync(userChannel, userHandler);
             await _subscriber.UnsubscribeAsync(telemetryChannel, telemetryHandler);
+            if (HttpContext.RequestAborted.IsCancellationRequested && !_applicationLifetime.ApplicationStopping.IsCancellationRequested)
+            {
+                _logger.LogWarning(
+                    "SSE client connection dropped unexpectedly for user {UserId}. TraceId={TraceId} Path={Path} Protocol={Protocol} RemoteIp={RemoteIp}",
+                    userId,
+                    traceIdentifier,
+                    requestPath,
+                    protocol,
+                    remoteIpAddress);
+            }
             _logger.LogInformation("SSE stream closed for user {UserId}", userId);
         }
     }
@@ -246,6 +291,10 @@ public sealed class NotificationsController(
     {
         try
         {
+            _logger.LogInformation(
+                "ForwardRedisMessageAsync received payload from channel {Channel} for user {UserId}.",
+                channelName,
+                userId);
             if (!TryParseEnvelope(message, out var eventName, out var payloadJson))
             {
                 _logger.LogWarning("Ignoring malformed realtime payload on channel {Channel} for user {UserId}.", channelName, userId);
@@ -337,7 +386,15 @@ public sealed class NotificationsController(
         try
         {
             await Response.Body.WriteAsync(buffer, cancellationToken);
+            _logger.LogTrace(
+                "SSE Response.Body.WriteAsync completed for event {EventName}. ByteCount={ByteCount}",
+                eventName,
+                buffer.Length);
             await Response.Body.FlushAsync(cancellationToken);
+            _logger.LogTrace(
+                "SSE Response.Body.FlushAsync completed for event {EventName}. ByteCount={ByteCount}",
+                eventName,
+                buffer.Length);
         }
         finally
         {

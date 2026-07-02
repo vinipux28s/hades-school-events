@@ -12,7 +12,7 @@ public enum NotificationJobType
     OrganizerMilestone = 8,
     OrganizerStatsDigest = 9,
     UserRoleDemoted = 10,
-    WaitlistPositionChanged = 11
-    ,
-    UserRegistered = 12
+    WaitlistPositionChanged = 11,
+    UserRegistered = 12,
+    OrganizerRegistrationAlert = 13
 }

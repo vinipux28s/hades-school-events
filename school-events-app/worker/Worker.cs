@@ -72,7 +72,10 @@ public sealed class Worker(
 
                 connection.Notification += (_, args) =>
                 {
-                    logger.LogDebug("Received database notification {Channel}: {Payload}", args.Channel, args.Payload);
+                    logger.LogInformation(
+                        "PostgreSQL wake-up trigger received on channel {Channel}. Notification job row signature {RowSignature}",
+                        args.Channel,
+                        args.Payload);
                     if (args.Channel == "notification_job_inserted")
                     {
                         _pendingJobSignals.Writer.TryWrite(true);
@@ -249,7 +252,7 @@ public sealed class Worker(
         CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-            logger.LogDebug("ProcessJobAsync start {JobId} Type={Type} Attempts={Attempts}", job.Id, job.Type, job.Attempts);
+        logger.LogDebug("ProcessJobAsync start {JobId} Type={Type} Attempts={Attempts}", job.Id, job.Type, job.Attempts);
         job.Status = NotificationJobStatus.Processing;
         job.Attempts += 1;
         job.LockedAtUtc = now;
@@ -274,16 +277,22 @@ public sealed class Worker(
             }
 
             await PublishTelemetryAsync(dbContext, job, cancellationToken);
+            if (job.Type is NotificationJobType.RegistrationConfirmed or NotificationJobType.RegistrationWaitlisted
+                && job.EventId.HasValue)
+            {
+                await EnqueueOrganizerRegistrationAlertAsync(dbContext, job, cancellationToken);
+            }
+
+            if (job.Type == NotificationJobType.RegistrationConfirmed && job.EventId.HasValue)
+            {
+                await EnqueueOrganizerMilestoneNotificationAsync(dbContext, job, cancellationToken);
+            }
+
             job.Status = NotificationJobStatus.Sent;
             job.ProcessedAtUtc = timeProvider.GetUtcNow();
             job.UpdatedAtUtc = job.ProcessedAtUtc.Value;
             job.LastError = null;
             logger.LogInformation("Notification job {JobId} sent successfully in {Attempts} attempts", job.Id, job.Attempts);
-
-            if (job.Type == NotificationJobType.RegistrationConfirmed && job.EventId.HasValue)
-            {
-                await EnqueueOrganizerRegistrationAlertAsync(dbContext, job, cancellationToken);
-            }
         }
         catch (Exception exception)
         {
@@ -314,6 +323,80 @@ public sealed class Worker(
         NotificationJob sourceJob,
         CancellationToken cancellationToken)
     {
+        if (!sourceJob.EventId.HasValue || !sourceJob.BookingId.HasValue)
+        {
+            return;
+        }
+
+        var registration = await dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.Id == sourceJob.BookingId.Value)
+            .Select(booking => new
+            {
+                booking.Id,
+                booking.EventId,
+                booking.Status,
+                StudentId = booking.UserId,
+                StudentName = booking.User.DisplayName,
+                StudentEmail = booking.User.Email,
+                EventTitle = booking.Event.Title,
+                OrganizerId = booking.Event.OrganizerId
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (registration is null)
+        {
+            logger.LogWarning(
+                "Organizer registration alert source booking {BookingId} for job {JobId} was not found.",
+                sourceJob.BookingId,
+                sourceJob.Id);
+            return;
+        }
+
+        var confirmedCount = await dbContext.Bookings.CountAsync(
+            booking => booking.EventId == registration.EventId && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+        var waitlistCount = await dbContext.Bookings.CountAsync(
+            booking => booking.EventId == registration.EventId && booking.Status == BookingStatus.Waitlisted,
+            cancellationToken);
+        var joinedWaitlist = registration.Status == BookingStatus.Waitlisted;
+        var idempotencyKey = $"organizer:{registration.EventId}:registration-alert:{registration.Id}:{registration.Status}";
+        var exists = await dbContext.NotificationJobs.AnyAsync(
+            job => job.IdempotencyKey == idempotencyKey,
+            cancellationToken);
+
+        if (exists)
+        {
+            return;
+        }
+
+        dbContext.NotificationJobs.Add(CreateOrganizerJob(
+            NotificationJobType.OrganizerRegistrationAlert,
+            registration.OrganizerId,
+            registration.EventId,
+            idempotencyKey,
+            $"New registration for {registration.EventTitle}",
+            joinedWaitlist
+                ? $"{registration.StudentName} joined the waitlist for {registration.EventTitle}."
+                : $"{registration.StudentName} registered for {registration.EventTitle}.",
+            new
+            {
+                eventTitle = registration.EventTitle,
+                studentUserId = registration.StudentId,
+                studentName = registration.StudentName,
+                studentEmail = registration.StudentEmail,
+                registrationStatus = registration.Status.ToString(),
+                confirmedCount,
+                waitlistCount
+            },
+            registration.Id));
+    }
+
+    private async Task EnqueueOrganizerMilestoneNotificationAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob sourceJob,
+        CancellationToken cancellationToken)
+    {
         var schoolEvent = await dbContext.Events
             .AsNoTracking()
             .Where(currentEvent => currentEvent.Id == sourceJob.EventId)
@@ -337,7 +420,6 @@ public sealed class Worker(
 
         var shouldNotify = preference.OrganizerStatsFrequency switch
         {
-            OrganizerStatsFrequency.Instant => true,
             OrganizerStatsFrequency.Batch10 => confirmedCount > 0 && confirmedCount % 10 == 0,
             OrganizerStatsFrequency.Batch100 => confirmedCount > 0 && confirmedCount % 100 == 0,
             _ => false
@@ -348,10 +430,7 @@ public sealed class Worker(
             return;
         }
 
-        var idempotencyKey = preference.OrganizerStatsFrequency == OrganizerStatsFrequency.Instant
-            ? $"organizer:{schoolEvent.Id}:registration:{sourceJob.BookingId}"
-            : $"organizer:{schoolEvent.Id}:milestone:{confirmedCount}";
-
+        var idempotencyKey = $"organizer:{schoolEvent.Id}:milestone:{confirmedCount}";
         var exists = await dbContext.NotificationJobs.AnyAsync(
             job => job.IdempotencyKey == idempotencyKey,
             cancellationToken);
@@ -361,12 +440,8 @@ public sealed class Worker(
             return;
         }
 
-        var type = preference.OrganizerStatsFrequency == OrganizerStatsFrequency.Instant
-            ? NotificationJobType.OrganizerStatsDigest
-            : NotificationJobType.OrganizerMilestone;
-
         dbContext.NotificationJobs.Add(CreateOrganizerJob(
-            type,
+            NotificationJobType.OrganizerMilestone,
             schoolEvent.OrganizerId,
             schoolEvent.Id,
             idempotencyKey,
@@ -438,7 +513,8 @@ public sealed class Worker(
         string idempotencyKey,
         string subject,
         string body,
-        object payload)
+        object payload,
+        Guid? bookingId = null)
     {
         var now = timeProvider.GetUtcNow();
         return new NotificationJob
@@ -447,6 +523,7 @@ public sealed class Worker(
             Type = type,
             UserId = organizerId,
             EventId = eventId,
+            BookingId = bookingId,
             Subject = subject,
             Body = body,
             IdempotencyKey = idempotencyKey,
@@ -457,6 +534,7 @@ public sealed class Worker(
                     icon = NotificationMetadata.IconFor(type),
                     userId = organizerId,
                     eventId,
+                    bookingId,
                     data = payload
                 },
                 PayloadJsonOptions),
@@ -499,8 +577,9 @@ public sealed class Worker(
         logger.LogDebug("DeliverToUserAsync: job {JobId} to user {UserId} type {Type}", job.Id, userId, job.Type);
         var preference = await GetOrCreatePreferenceAsync(dbContext, userId, cancellationToken);
         var forceSecurityNotice = job.Type == NotificationJobType.UserRoleDemoted;
+        var forceInAppDelivery = ShouldForceInApp(job.Type);
         var sendEmail = ShouldSendEmail(job.Type) && preference.EmailEnabled;
-        var deliverInApp = forceSecurityNotice || preference.PushEnabled;
+        var deliverInApp = forceSecurityNotice || forceInAppDelivery || preference.PushEnabled;
 
         NotificationInboxMessage? inboxMessage = null;
         if (sendEmail || deliverInApp)
@@ -570,7 +649,11 @@ public sealed class Worker(
         };
         dbContext.NotificationInboxMessages.Add(inboxMessage);
         await dbContext.SaveChangesAsync(cancellationToken);
-        logger.LogDebug("Queued in-app message {MessageId} for job {JobId} user {UserId}", inboxMessage.Id, job.Id, userId);
+        logger.LogInformation(
+            "Persistent inbox insert completed for recipient {UserId}. MessageId={MessageId} JobId={JobId}",
+            userId,
+            inboxMessage.Id,
+            job.Id);
         return inboxMessage;
     }
 
@@ -745,6 +828,7 @@ public sealed class Worker(
             },
             PayloadJsonOptions);
 
+        logger.LogTrace("Redis Pub: {Channel} Payload={Payload}", channel, message);
         await _redisSubscriber.PublishAsync(RedisChannel.Literal(channel), message);
     }
 
@@ -758,6 +842,11 @@ public sealed class Worker(
             or NotificationJobType.EventReminder
             or NotificationJobType.EventCancelled
             or NotificationJobType.UserRegistered;
+    }
+
+    private static bool ShouldForceInApp(NotificationJobType jobType)
+    {
+        return jobType is NotificationJobType.EventCancelled or NotificationJobType.OrganizerRegistrationAlert;
     }
 
     private static Task<bool> HasDeliveryLogAsync(

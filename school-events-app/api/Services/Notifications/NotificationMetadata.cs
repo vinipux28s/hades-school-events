@@ -14,6 +14,7 @@ public static class NotificationMetadata
             NotificationJobType.UserRoleDemoted => "shield-alert",
             NotificationJobType.EventCancelled => "calendar-x",
             NotificationJobType.EventReminder => "bell",
+            NotificationJobType.OrganizerRegistrationAlert => "user-round-plus",
             NotificationJobType.OrganizerMilestone => "chart-spline",
             NotificationJobType.OrganizerStatsDigest => "chart-no-axes-combined",
             NotificationJobType.WaitlistPositionChanged => "list-ordered",
