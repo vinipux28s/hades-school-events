@@ -43,6 +43,8 @@ import { toast } from "sonner"
 import {
   authStorageKey,
   canManageEvents,
+  canAccessRoute,
+  resolveSafeRouteForRole,
   clearAuth,
   decodeJwtExpiresAt,
   decodeJwtUser,
@@ -75,7 +77,7 @@ export const DEMO_LOGIN_PASSWORD = ""
 type SessionEndReason = "session-expired" | "role-updated"
 
 function isUnauthorizedError(error: unknown): error is ApiError {
-  return error instanceof ApiError && (error.status === 401 || error.status === 403)
+  return error instanceof ApiError && error.status === 401
 }
 
 const emptyFilters: EventFilters = {
@@ -327,7 +329,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     })
 
     if (!response.ok) {
-      expireSession()
+      if (response.status === 401) {
+        expireSession()
+      }
       return null
     }
 
@@ -487,9 +491,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       })
   }, [auth, expireSession, ready])
 
+  useEffect(() => {
+    if (!ready || !auth.user) return
+    if (!canAccessRoute(route, auth.user)) {
+      navigate(resolveSafeRouteForRole(auth.user.role))
+    }
+  }, [auth.user, navigate, ready, route])
+
   useNotificationStream({
     auth,
     ready,
+    navigate,
     expireSession,
     refreshSession,
     mergeRegistrations,
@@ -871,6 +883,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 function useNotificationStream({
   auth,
   ready,
+  navigate,
   expireSession,
   refreshSession,
   mergeRegistrations,
@@ -882,8 +895,9 @@ function useNotificationStream({
 }: {
   auth: AuthState
   ready: boolean
+  navigate: (route: string) => void
   expireSession: (reason?: SessionEndReason) => void
-  refreshSession: () => Promise<void>
+  refreshSession: () => Promise<AuthState | null>
   mergeRegistrations: (incoming: Registration[]) => void
   recentLocalBookingIdsRef: MutableRefObject<Set<string>>
   setPendingPublishedEvents: Dispatch<SetStateAction<SchoolEvent[]>>
@@ -1021,9 +1035,8 @@ function useNotificationStream({
 
       const bookingId = extractNotificationBookingId(notification)
 
-      if (notification.type === "UserRoleDemoted") {
-        toast.info(notification.subject)
-        expireSession("role-updated")
+      if (notification.type === "UserRoleDemoted" || notification.type === "UserRoleUpdated") {
+        toast.info(notification.subject, { description: notification.body })
         return
       }
 
@@ -1216,9 +1229,17 @@ function useNotificationStream({
     const handleRoleUpdated = (event: Event) => {
       if (streamRef.current !== stream) return
       debugStreamEvent(event)
-      void refreshSession().catch(() => {
-        expireSession()
-      })
+      void refreshSession()
+        .then((nextAuth) => {
+          if (!nextAuth?.user) return
+          const currentRoute = getCurrentRoute()
+          if (!canAccessRoute(currentRoute, nextAuth.user)) {
+            navigate(resolveSafeRouteForRole(nextAuth.user.role))
+          }
+        })
+        .catch(() => {
+          // refreshSession only clears the session on 401 responses.
+        })
     }
 
     const handleError = (err: Event) => {
@@ -1269,6 +1290,7 @@ function useNotificationStream({
   }, [
     auth,
     expireSession,
+    navigate,
     refreshSession,
     mergeRegistrations,
     ready,

@@ -155,6 +155,7 @@ export type NotificationType =
   | "OrganizerStatsDigest"
   | "OrganizerRegistrationAlert"
   | "UserRoleDemoted"
+  | "UserRoleUpdated"
   | "UserRegistered"
   | "RegistrationAttended"
   | "RegistrationDemotedToWaitlist"

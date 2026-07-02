@@ -108,6 +108,13 @@ const NOTIFICATION_PRESENTATION: Record<NotificationType, NotificationPresentati
     badgeClassName: "border-orange-400/30 bg-orange-400/10 text-orange-100",
     iconClassName: "text-orange-200",
   },
+  UserRoleUpdated: {
+    icon: ShieldAlert,
+    label: "Role updated",
+    accentClassName: "bg-orange-500",
+    badgeClassName: "border-orange-400/30 bg-orange-400/10 text-orange-100",
+    iconClassName: "text-orange-200",
+  },
   UserRegistered: {
     icon: UserPlus,
     label: "Welcome",

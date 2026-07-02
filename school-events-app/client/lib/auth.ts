@@ -133,6 +133,22 @@ export function canManageEvents(user: AuthUser | null) {
   return user?.role === "Organizer" || user?.role === "SuperAdmin"
 }
 
+export function canAccessRoute(route: string, user: AuthUser | null) {
+  const pathname = route.split("?")[0]?.split("#")[0] ?? "/"
+  const requiresOrganizer =
+    pathname.startsWith("/dashboard/manage") || pathname.startsWith("/events/new")
+
+  if (!requiresOrganizer) {
+    return true
+  }
+
+  return canManageEvents(user)
+}
+
+export function resolveSafeRouteForRole(role?: AuthUser["role"] | null) {
+  return role === "Student" ? "/dashboard/browse" : "/"
+}
+
 export function hasLocalPassword(user: AuthUser) {
   return user.linkedProviders.includes("Local")
 }
