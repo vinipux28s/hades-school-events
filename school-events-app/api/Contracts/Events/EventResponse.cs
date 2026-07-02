@@ -15,8 +15,10 @@ public sealed record EventResponse(
     IReadOnlyCollection<EventImageResponse> Images,
     int Capacity,
     int ConfirmedCount,
+    int AttendedCount,
     int WaitlistCount,
     EventStatus Status,
+    bool IsCheckInOpen,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc)
 {
@@ -24,6 +26,7 @@ public sealed record EventResponse(
         SchoolEvent schoolEvent,
         IReadOnlyCollection<EventImageResponse> images,
         int confirmedCount = 0,
+        int attendedCount = 0,
         int waitlistCount = 0)
     {
         return new EventResponse(
@@ -38,8 +41,10 @@ public sealed record EventResponse(
             images,
             schoolEvent.Capacity,
             confirmedCount,
+            attendedCount,
             waitlistCount,
             schoolEvent.Status,
+            schoolEvent.IsCheckInOpen,
             schoolEvent.CreatedAtUtc,
             schoolEvent.UpdatedAtUtc);
     }

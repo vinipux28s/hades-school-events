@@ -21,6 +21,7 @@ interface StudentEventDetailProps {
   busy: boolean
   onRegister: () => void
   onCancel: () => void
+  onOpenTicket?: () => void
   onOpenDedicatedPage?: () => void
   onClose?: () => void
 }
@@ -34,11 +35,14 @@ export function StudentEventDetail({
   busy,
   onRegister,
   onCancel,
+  onOpenTicket,
   onOpenDedicatedPage,
   onClose,
 }: StudentEventDetailProps) {
   const isFull = confirmed >= event.capacity
   const isCancelled = event.status === "CANCELLED"
+  const isAttended = registration?.status === "ATTENDED"
+  const canOpenTicket = registration?.status === "CONFIRMED" || registration?.status === "ATTENDED"
 
   return (
     <Card className={cn("gap-0 overflow-hidden pt-0", isCancelled && "border-destructive/50 bg-destructive/5")}>
@@ -101,14 +105,28 @@ export function StudentEventDetail({
                 <span className="font-mono text-xs text-muted-foreground">#{waitlistPosition} in line</span>
               )}
             </div>
-            <Button
-              variant="outline"
-              onClick={onCancel}
-              disabled={busy || isCancelled}
-              className="w-fit justify-center px-6"
-            >
-              {isCancelled ? "Registration locked" : busy ? "Cancelling..." : "Cancel registration"}
-            </Button>
+            {isAttended && (
+              <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 text-sm font-medium text-cyan-100">
+                Checked In - Enjoy the Event!
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {canOpenTicket && onOpenTicket && (
+                <Button onClick={onOpenTicket} className="w-fit justify-center px-6">
+                  {isAttended ? "View confirmation" : "Open ticket"}
+                </Button>
+              )}
+              {!isAttended && (
+                <Button
+                  variant="outline"
+                  onClick={onCancel}
+                  disabled={busy || isCancelled}
+                  className="w-fit justify-center px-6"
+                >
+                  {isCancelled ? "Registration locked" : busy ? "Cancelling..." : "Cancel registration"}
+                </Button>
+              )}
+            </div>
           </div>
         ) : (
           <Button onClick={onRegister} disabled={busy || isCancelled} className="w-fit justify-center px-6">

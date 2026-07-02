@@ -6,7 +6,7 @@ import { CalendarClock, CalendarOff, ChevronRight, MapPin, Search, Users } from 
 import {
   ApiError,
   activeRegistration,
-  confirmedCount,
+  occupiedCount,
   useStore,
   waitlistCount,
   waitlistPosition,
@@ -262,7 +262,7 @@ export function StudentCatalog() {
             )}
           >
             {events.map((event) => {
-              const confirmed = confirmedCount(state, event.id)
+              const confirmed = occupiedCount(state, event.id)
               const waitCount = waitlistCount(state, event.id)
               const myReg = currentUser ? activeRegistration(state, event.id, currentUser.id) : undefined
               const pos = myReg ? waitlistPosition(state, myReg) : null
@@ -359,7 +359,7 @@ export function StudentCatalog() {
             <div className="hidden xl:sticky xl:top-24 xl:block xl:self-start">
               <StudentEventDetail
                 event={selectedEvent}
-                confirmed={confirmedCount(state, selectedEvent.id)}
+                confirmed={occupiedCount(state, selectedEvent.id)}
                 waitlist={waitlistCount(state, selectedEvent.id)}
                 registration={selectedRegistration}
                 waitlistPosition={selectedWaitlistPosition}
@@ -381,13 +381,13 @@ export function StudentCatalog() {
         <ConfirmDialog
           open={Boolean(registeringEvent)}
           onOpenChange={(open) => !open && setRegisteringEvent(null)}
-          title={`${confirmedCount(state, registeringEvent.id) >= registeringEvent.capacity ? "Join waitlist" : "Register"} for "${registeringEvent.title}"?`}
+          title={`${occupiedCount(state, registeringEvent.id) >= registeringEvent.capacity ? "Join waitlist" : "Register"} for "${registeringEvent.title}"?`}
           description={
-            confirmedCount(state, registeringEvent.id) >= registeringEvent.capacity
+            occupiedCount(state, registeringEvent.id) >= registeringEvent.capacity
               ? "This event is full. You will be added to the waitlist if you continue."
               : "Your registration will reserve a seat if capacity is still available."
           }
-          confirmLabel={actionId === registeringEvent.id ? "Working..." : confirmedCount(state, registeringEvent.id) >= registeringEvent.capacity ? "Join waitlist" : "Register"}
+          confirmLabel={actionId === registeringEvent.id ? "Working..." : occupiedCount(state, registeringEvent.id) >= registeringEvent.capacity ? "Join waitlist" : "Register"}
           onConfirm={() => void onRegister(registeringEvent)}
         />
       )}

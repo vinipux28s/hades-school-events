@@ -5,6 +5,7 @@ using api.Data;
 using api.Data.Seeding;
 using api.Data.Entities;
 using api.Options;
+using api.Services.Attendance;
 using api.Services.Auth;
 using api.Services.EventImages;
 using api.Services.Notifications;
@@ -95,8 +96,14 @@ builder.Services
 builder.Services
     .AddOptions<CloudinaryOptions>()
     .Bind(builder.Configuration.GetSection(CloudinaryOptions.SectionName));
+builder.Services
+    .AddOptions<AttendanceTokenOptions>()
+    .Bind(builder.Configuration.GetSection(AttendanceTokenOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
+builder.Services.AddSingleton<IAttendanceTokenService, AttendanceTokenService>();
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<INotificationOutbox, NotificationOutbox>();
@@ -148,10 +155,10 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-if (!app.Environment.IsDevelopment())
-{
-    app.UseHttpsRedirection();
-}
+//if (!app.Environment.IsDevelopment())
+//{
+//    app.UseHttpsRedirection();
+//}
 
 app.UseCors("AllowAll");
 app.UseAuthentication();
@@ -194,8 +201,34 @@ internal sealed class ConfigureJwtBearerOptions(IOptions<JwtOptions> jwtOptions)
                 }
 
                 return Task.CompletedTask;
+            },
+            OnTokenValidated = context =>
+            {
+                if (context.Principal?.Identity is not ClaimsIdentity identity)
+                {
+                    return Task.CompletedTask;
+                }
+
+                PromoteClaim(identity, "role", ClaimTypes.Role);
+                PromoteClaim(identity, "roles", ClaimTypes.Role);
+                PromoteClaim(identity, JwtRegisteredClaimNames.Sub, ClaimTypes.NameIdentifier);
+
+                return Task.CompletedTask;
             }
         };
+    }
+
+    private static void PromoteClaim(ClaimsIdentity identity, string sourceType, string targetType)
+    {
+        if (identity.HasClaim(claim => claim.Type == targetType))
+        {
+            return;
+        }
+
+        foreach (var claim in identity.FindAll(sourceType))
+        {
+            identity.AddClaim(new Claim(targetType, claim.Value));
+        }
     }
 }
 

@@ -3,6 +3,8 @@ import type {
   AdminUserApiResponse,
   AuthResponse,
   AuthState,
+  CheckInResult,
+  CheckInResultApiResponse,
   EventApiResponse,
   EventFilters,
   EventImage,
@@ -10,6 +12,8 @@ import type {
   EventInput,
   EventStatus,
   Registration,
+  RegistrationTicket,
+  RegistrationTicketApiResponse,
   RegistrationStatus,
   NotificationMessage,
   NotificationPreferences,
@@ -163,6 +167,49 @@ export async function cancelEvent(auth: AuthState, event: SchoolEvent) {
   return upsertEvent(auth, toEventInput(event, "CANCELLED"), event.id)
 }
 
+export async function startEventCheckIn(auth: AuthState, eventId: string) {
+  const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/start-checkin`, {
+    method: "POST",
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to open check-in.")
+  }
+
+  return normalizeEvent((await response.json()) as EventApiResponse)
+}
+
+export async function checkInEventRegistration(auth: AuthState, eventId: string, registrationId: string) {
+  const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/registrations/${registrationId}/check-in`, {
+    method: "POST",
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to check in this registration.")
+  }
+
+  return normalizeCheckInResult((await response.json()) as CheckInResultApiResponse)
+}
+
+export async function verifyEventTicket(auth: AuthState, eventId: string, payload: string) {
+  const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/verify-ticket`, {
+    method: "POST",
+    headers: {
+      ...buildHeaders(auth),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ payload }),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to verify this ticket.")
+  }
+
+  return normalizeCheckInResult((await response.json()) as CheckInResultApiResponse)
+}
+
 export async function registerForEvent(auth: AuthState, eventId: string) {
   const response = await fetch(`${apiBaseUrl}/api/events/${eventId}/registrations`, {
     method: "POST",
@@ -188,6 +235,18 @@ export async function cancelRegistration(auth: AuthState, registrationId: string
   if (!response.ok) {
     throw await toApiError(response, "Unable to cancel this registration.")
   }
+}
+
+export async function fetchRegistrationTicket(auth: AuthState, registrationId: string) {
+  const response = await fetch(`${apiBaseUrl}/api/registrations/${registrationId}/ticket`, {
+    headers: buildHeaders(auth),
+  })
+
+  if (!response.ok) {
+    throw await toApiError(response, "Unable to load this ticket.")
+  }
+
+  return normalizeRegistrationTicket((await response.json()) as RegistrationTicketApiResponse)
 }
 
 export async function fetchMyRegistrations(auth: AuthState) {
@@ -298,7 +357,7 @@ export async function fetchOrganizerRegistrations(auth: AuthState, eventId: stri
   }
 
   return ((await response.json()) as Array<Record<string, unknown>>).map((entry) =>
-    normalizeRegistration({ ...entry, eventId }, "confirmed"),
+    normalizeRegistration({ ...entry, eventId }, "organizer"),
   )
 }
 
@@ -409,7 +468,9 @@ export function normalizeEvent(event: EventApiResponse): SchoolEvent {
     createdAt: normalizeScalarValue(event.createdAtUtc),
     updatedAt: normalizeScalarValue(event.updatedAtUtc),
     confirmedCount: normalizeOptionalNumber(event.confirmedCount) ?? 0,
+    attendedCount: normalizeOptionalNumber(event.attendedCount) ?? 0,
     waitlistCount: normalizeOptionalNumber(event.waitlistCount) ?? 0,
+    isCheckInOpen: normalizeOptionalBoolean(event.isCheckInOpen),
   }
 }
 
@@ -439,11 +500,10 @@ export function normalizeAdminUser(entry: AdminUserApiResponse): User {
 
 function normalizeRegistration(
   entry: Record<string, unknown>,
-  source: "student" | "confirmed" | "waitlist" | "mutation" = "mutation",
+  source: "student" | "organizer" | "waitlist" | "mutation" = "mutation",
   index = 0,
 ): Registration {
-  const status =
-    source === "confirmed" ? "CONFIRMED" : source === "waitlist" ? "WAITLISTED" : normalizeRegistrationStatus(entry.status)
+  const status = source === "waitlist" ? "WAITLISTED" : normalizeRegistrationStatus(entry.status)
   const eventId = normalizeScalarValue(entry.eventId)
   const userId = normalizeScalarValue(entry.userId)
   return {
@@ -468,6 +528,34 @@ function normalizeRegistration(
     startsAt: normalizeScalarValue(entry.startsAtUtc),
     endsAt: normalizeScalarValue(entry.endsAtUtc),
     location: normalizeScalarValue(entry.location),
+  }
+}
+
+function normalizeRegistrationTicket(entry: RegistrationTicketApiResponse): RegistrationTicket {
+  return {
+    registrationId: normalizeScalarValue(entry.registrationId),
+    eventId: normalizeScalarValue(entry.eventId),
+    status: normalizeRegistrationStatus(entry.status),
+    isCheckInOpen: normalizeOptionalBoolean(entry.isCheckInOpen),
+    payload: normalizeScalarValue(entry.payload) || undefined,
+    generatedAt: normalizeScalarValue(entry.generatedAtUtc),
+    expiresAt: normalizeScalarValue(entry.expiresAtUtc),
+    refreshIntervalSeconds: normalizeOptionalNumber(entry.refreshIntervalSeconds) ?? 30,
+    confirmedCount: normalizeOptionalNumber(entry.confirmedCount) ?? 0,
+    attendedCount: normalizeOptionalNumber(entry.attendedCount) ?? 0,
+    waitlistCount: normalizeOptionalNumber(entry.waitlistCount) ?? 0,
+  }
+}
+
+function normalizeCheckInResult(entry: CheckInResultApiResponse): CheckInResult {
+  const registrationEntry = isObjectRecord(entry.registration) ? entry.registration : {}
+  const eventId = normalizeScalarValue(entry.eventId)
+  return {
+    eventId,
+    registration: normalizeRegistration({ ...registrationEntry, eventId }, "organizer"),
+    confirmedCount: normalizeOptionalNumber(entry.confirmedCount) ?? 0,
+    attendedCount: normalizeOptionalNumber(entry.attendedCount) ?? 0,
+    waitlistCount: normalizeOptionalNumber(entry.waitlistCount) ?? 0,
   }
 }
 
@@ -601,6 +689,7 @@ function normalizeEventStatus(status: unknown): EventStatus {
 function normalizeRegistrationStatus(status: unknown): RegistrationStatus {
   if (status === 1 || status === "1" || status === "Confirmed" || status === "CONFIRMED") return "CONFIRMED"
   if (status === 2 || status === "2" || status === "Waitlisted" || status === "WAITLISTED") return "WAITLISTED"
+  if (status === 4 || status === "4" || status === "Attended" || status === "ATTENDED") return "ATTENDED"
   return "CANCELLED"
 }
 
@@ -642,6 +731,20 @@ function normalizeOptionalNumber(value: unknown) {
     return Number.isFinite(parsed) ? parsed : null
   }
   return null
+}
+
+function normalizeOptionalBoolean(value: unknown) {
+  if (typeof value === "boolean") return value
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase()
+    return normalized === "true" || normalized === "1"
+  }
+
+  if (typeof value === "number") {
+    return value !== 0
+  }
+
+  return false
 }
 
 function normalizeScalarValue(value: unknown) {

@@ -29,6 +29,10 @@ public sealed class SchoolEventConfiguration : IEntityTypeConfiguration<SchoolEv
 
         builder.Property(schoolEvent => schoolEvent.Capacity).IsRequired();
 
+        builder.Property(schoolEvent => schoolEvent.IsCheckInOpen)
+            .HasDefaultValue(false)
+            .IsRequired();
+
         builder.Property(schoolEvent => schoolEvent.Status)
             .HasConversion<string>()
             .HasMaxLength(32)

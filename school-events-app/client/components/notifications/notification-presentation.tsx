@@ -1,5 +1,6 @@
 import {
   BellRing,
+  BadgeCheck,
   CalendarX2,
   ChartColumnIncreasing,
   CircleAlert,
@@ -113,6 +114,27 @@ const NOTIFICATION_PRESENTATION: Record<NotificationType, NotificationPresentati
     accentClassName: "bg-teal-500",
     badgeClassName: "border-teal-400/30 bg-teal-400/10 text-teal-100",
     iconClassName: "text-teal-200",
+  },
+  RegistrationAttended: {
+    icon: BadgeCheck,
+    label: "Checked in",
+    accentClassName: "bg-cyan-500",
+    badgeClassName: "border-cyan-400/30 bg-cyan-400/10 text-cyan-100",
+    iconClassName: "text-cyan-200",
+  },
+  RegistrationDemotedToWaitlist: {
+    icon: CircleAlert,
+    label: "Moved to waitlist",
+    accentClassName: "bg-amber-500",
+    badgeClassName: "border-amber-400/30 bg-amber-400/10 text-amber-100",
+    iconClassName: "text-amber-200",
+  },
+  CheckInOpened: {
+    icon: BellRing,
+    label: "Check-in opened",
+    accentClassName: "bg-cyan-500",
+    badgeClassName: "border-cyan-400/30 bg-cyan-400/10 text-cyan-100",
+    iconClassName: "text-cyan-200",
   },
   WaitlistPositionChanged: {
     icon: ListOrdered,

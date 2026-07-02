@@ -3,19 +3,34 @@
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { ArrowLeft, Pencil, Send, XCircle } from "lucide-react"
-import { ApiError, confirmedCount, useStore, waitlistCount, waitlistFor } from "@/lib/store"
+import { ApiError, attendedCount, checkInRosterFor, occupiedCount, useStore, waitlistCount, waitlistFor } from "@/lib/store"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { OrganizerEventDetail } from "@/components/organizer/organizer-event-detail"
+import { QrScannerDialog } from "@/components/organizer/qr-scanner-dialog"
 import { StudentPreviewDialog } from "@/components/organizer/student-preview-dialog"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 
 export function OrganizerEventPage() {
-  const { cancelEvent, currentUser, loadOrganizerCollections, navigate, publishEvent, route, state } = useStore()
+  const {
+    cancelEvent,
+    checkInRegistration,
+    currentUser,
+    loadOrganizerCollections,
+    navigate,
+    publishEvent,
+    route,
+    startCheckIn,
+    state,
+    verifyTicket,
+  } = useStore()
   const [actionId, setActionId] = useState("")
   const [cancelling, setCancelling] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [previewing, setPreviewing] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [startingCheckIn, setStartingCheckIn] = useState(false)
+  const [checkInActionId, setCheckInActionId] = useState("")
   const eventId = useMemo(() => {
     const [, search = ""] = route.split("?")
     return new URLSearchParams(search).get("id") ?? ""
@@ -58,6 +73,44 @@ export function OrganizerEventPage() {
     }
   }
 
+  const handleStartCheckIn = async () => {
+    if (!event) return
+
+    setStartingCheckIn(true)
+    try {
+      await startCheckIn(event.id)
+      toast.success(`Check-in is now live for "${event.title}".`)
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
+      else toast.error("Could not open check-in.")
+    } finally {
+      setStartingCheckIn(false)
+    }
+  }
+
+  const handleCheckInRegistration = async (registrationId: string) => {
+    if (!event) return
+
+    setCheckInActionId(registrationId)
+    try {
+      const registration = await checkInRegistration(event.id, registrationId)
+      toast.success(`${registration.userName ?? "Student"} checked in.`)
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(`${err.status} - ${err.message}`)
+      else toast.error("Could not check in this registration.")
+    } finally {
+      setCheckInActionId("")
+    }
+  }
+
+  const handleVerifyTicket = async (payload: string) => {
+    if (!event) {
+      throw new ApiError(404, "Event not found.")
+    }
+
+    return verifyTicket(event.id, payload)
+  }
+
   if (!currentUser) return null
 
   if (!event) {
@@ -87,11 +140,14 @@ export function OrganizerEventPage() {
       </div>
       <OrganizerEventDetail
         event={event}
-        confirmed={state.registrations.filter(
-          (registration) => registration.eventId === event.id && registration.status === "CONFIRMED",
-        )}
+        roster={checkInRosterFor(state, event.id)}
         waitlist={waitlistFor(state, event.id)}
         onOpenStudentPreview={() => setPreviewing(true)}
+        onStartCheckIn={() => void handleStartCheckIn()}
+        onOpenScanner={() => setScanning(true)}
+        onCheckInRegistration={(registrationId) => void handleCheckInRegistration(registrationId)}
+        startCheckInBusy={startingCheckIn}
+        activeCheckInRegistrationId={checkInActionId}
         actionSlot={
           <>
             {event.status !== "CANCELLED" && (
@@ -115,8 +171,9 @@ export function OrganizerEventPage() {
         }
       />
       <div className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
-        Snapshot: {confirmedCount(state, event.id)}/{event.capacity} confirmed, {waitlistCount(state, event.id)} waitlisted.
+        Snapshot: {occupiedCount(state, event.id)}/{event.capacity} seated, {attendedCount(state, event.id)} attended, {waitlistCount(state, event.id)} waitlisted.
       </div>
+      <QrScannerDialog open={scanning} onOpenChange={setScanning} event={event} onScan={handleVerifyTicket} />
       <StudentPreviewDialog open={previewing} onOpenChange={setPreviewing} event={event} />
       <ConfirmDialog
         open={cancelling}

@@ -19,6 +19,9 @@ public static class NotificationMetadata
             NotificationJobType.OrganizerMilestone => "chart-spline",
             NotificationJobType.OrganizerStatsDigest => "chart-no-axes-combined",
             NotificationJobType.WaitlistPositionChanged => "list-ordered",
+            NotificationJobType.CheckInOpened => "scan-qr-code",
+            NotificationJobType.RegistrationAttended => "badge-check",
+            NotificationJobType.RegistrationDemotedToWaitlist => "arrow-down-wide-narrow",
             _ => "bell"
         };
     }

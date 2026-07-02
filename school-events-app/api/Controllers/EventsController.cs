@@ -1,11 +1,13 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Data;
 using api.Contracts.Events;
 using api.Contracts.Registrations;
 using api.Data;
 using api.Data.Entities;
 using api.Data.Enums;
 using api.Security;
+using api.Services.Attendance;
 using api.Services.Auth;
 using api.Services.EventImages;
 using api.Services.Notifications;
@@ -24,6 +26,7 @@ public sealed class EventsController(
     IUserRoleCache userRoleCache,
     INotificationOutbox notificationOutbox,
     IEventImageStorage eventImageStorage,
+    IAttendanceTokenService attendanceTokenService,
     TimeProvider timeProvider,
     ILogger<EventsController> logger) : ControllerBase
 {
@@ -41,6 +44,7 @@ public sealed class EventsController(
     private readonly IUserRoleCache _userRoleCache = userRoleCache;
     private readonly INotificationOutbox _notificationOutbox = notificationOutbox;
     private readonly IEventImageStorage _eventImageStorage = eventImageStorage;
+    private readonly IAttendanceTokenService _attendanceTokenService = attendanceTokenService;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<EventsController> _logger = logger;
 
@@ -96,8 +100,10 @@ public sealed class EventsController(
                     .ToList(),
                 schoolEvent.Capacity,
                 schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Confirmed),
+                schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Attended),
                 schoolEvent.Bookings.Count(booking => booking.Status == BookingStatus.Waitlisted),
                 schoolEvent.Status,
+                schoolEvent.IsCheckInOpen,
                 schoolEvent.CreatedAtUtc,
                 schoolEvent.UpdatedAtUtc))
             .ToListAsync(cancellationToken);
@@ -123,14 +129,17 @@ public sealed class EventsController(
         var confirmedCount = await _dbContext.Bookings.CountAsync(
             booking => booking.EventId == id && booking.Status == BookingStatus.Confirmed,
             cancellationToken);
+        var attendedCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == id && booking.Status == BookingStatus.Attended,
+            cancellationToken);
         var waitlistCount = await _dbContext.Bookings.CountAsync(
             booking => booking.EventId == id && booking.Status == BookingStatus.Waitlisted,
             cancellationToken);
 
-        return Ok(ToEventResponse(schoolEvent, confirmedCount, waitlistCount));
+        return Ok(ToEventResponse(schoolEvent, confirmedCount, attendedCount, waitlistCount));
     }
 
-    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [Authorize]
     [HttpPost("images")]
     [RequestSizeLimit(MaxImagesPerEvent * MaxImageFileSizeBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxImagesPerEvent * MaxImageFileSizeBytes)]
@@ -190,7 +199,7 @@ public sealed class EventsController(
         return StatusCode(StatusCodes.Status201Created, uploadedImages);
     }
 
-    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [Authorize]
     [HttpPost("images/release")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -245,7 +254,7 @@ public sealed class EventsController(
         return NoContent();
     }
 
-    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [Authorize]
     [HttpPost]
     [ProducesResponseType<EventResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -282,6 +291,7 @@ public sealed class EventsController(
             Location = NormalizeOptionalValue(request.Location),
             Capacity = request.Capacity,
             Status = request.Status,
+            IsCheckInOpen = false,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
             Images = BuildNewEventImages(request.Images, now)
@@ -331,7 +341,9 @@ public sealed class EventsController(
         var hasActiveBooking = await _dbContext.Bookings.AnyAsync(
             booking => booking.EventId == id
                 && booking.UserId == userId
-                && (booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.Waitlisted),
+                && (booking.Status == BookingStatus.Confirmed
+                    || booking.Status == BookingStatus.Waitlisted
+                    || booking.Status == BookingStatus.Attended),
             cancellationToken);
 
         if (hasActiveBooking)
@@ -343,6 +355,10 @@ public sealed class EventsController(
         var confirmedCount = await _dbContext.Bookings.CountAsync(
             booking => booking.EventId == id && booking.Status == BookingStatus.Confirmed,
             cancellationToken);
+        var attendedCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == id && booking.Status == BookingStatus.Attended,
+            cancellationToken);
+        var occupiedCount = confirmedCount + attendedCount;
         var waitlistCount = await _dbContext.Bookings.CountAsync(
             booking => booking.EventId == id && booking.Status == BookingStatus.Waitlisted,
             cancellationToken);
@@ -352,9 +368,9 @@ public sealed class EventsController(
             Id = Guid.NewGuid(),
             EventId = schoolEvent.Id,
             UserId = userId,
-            Status = confirmedCount < schoolEvent.Capacity ? BookingStatus.Confirmed : BookingStatus.Waitlisted,
+            Status = occupiedCount < schoolEvent.Capacity ? BookingStatus.Confirmed : BookingStatus.Waitlisted,
             CreatedAtUtc = now,
-            ConfirmedAtUtc = confirmedCount < schoolEvent.Capacity ? now : null
+            ConfirmedAtUtc = occupiedCount < schoolEvent.Capacity ? now : null
         };
 
         _logger.LogDebug("Attempting to add booking {BookingId} for user {UserId} status {Status}", booking.Id, userId, booking.Status);
@@ -418,7 +434,7 @@ public sealed class EventsController(
                 booking.Status == BookingStatus.Waitlisted ? waitlistCount + 1 : null));
     }
 
-    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [Authorize]
     [HttpGet("{id:guid}/registrations")]
     [ProducesResponseType<IReadOnlyCollection<OrganizerRegistrationResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -438,14 +454,17 @@ public sealed class EventsController(
         }
 
         var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
-        if (!CanManageEvent(schoolEvent, currentRole, GetAuthenticatedUserId()))
+        var currentUserId = GetAuthenticatedUserId();
+        if (!CanManageEvent(schoolEvent, currentRole, currentUserId))
         {
             return Forbid();
         }
 
         var registrations = await _dbContext.Bookings
             .AsNoTracking()
-            .Where(booking => booking.EventId == id && booking.Status == BookingStatus.Confirmed)
+            .Where(booking =>
+                booking.EventId == id
+                && (booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.Attended))
             .OrderBy(booking => booking.CreatedAtUtc)
             .ThenBy(booking => booking.Id)
             .Select(booking => new OrganizerRegistrationResponse(
@@ -461,7 +480,48 @@ public sealed class EventsController(
         return Ok(registrations);
     }
 
-    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [Authorize]
+    [HttpPost("{id:guid}/start-checkin")]
+    [ProducesResponseType<EventResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<EventResponse>> StartCheckIn(Guid id, CancellationToken cancellationToken)
+    {
+        var schoolEvent = await _dbContext.Events
+            .Include(currentEvent => currentEvent.Images)
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        if (schoolEvent is null)
+        {
+            return NotFound();
+        }
+
+        var currentUserId = GetAuthenticatedUserId();
+        var currentRole = await _userRoleCache.GetRoleAsync(currentUserId, cancellationToken);
+        if (!CanStartCheckIn(schoolEvent, currentRole, currentUserId))
+        {
+            return Forbid();
+        }
+
+        if (schoolEvent.Status != EventStatus.Published)
+        {
+            return BadRequest(CreateBadRequestProblemDetails("Only published events can open check-in."));
+        }
+
+        if (!schoolEvent.IsCheckInOpen)
+        {
+            schoolEvent.IsCheckInOpen = true;
+            schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await EnqueueCheckInOpenedNotificationAsync(schoolEvent, cancellationToken);
+        }
+
+        var (confirmedCount, attendedCount, waitlistCount) = await GetEventAttendanceCountsAsync(id, cancellationToken);
+        return Ok(ToEventResponse(schoolEvent, confirmedCount, attendedCount, waitlistCount));
+    }
+
+    [Authorize]
     [HttpGet("{id:guid}/waitlist")]
     [ProducesResponseType<IReadOnlyCollection<OrganizerRegistrationResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -481,7 +541,8 @@ public sealed class EventsController(
         }
 
         var currentRole = await _userRoleCache.GetRoleAsync(GetAuthenticatedUserId(), cancellationToken);
-        if (!CanManageEvent(schoolEvent, currentRole, GetAuthenticatedUserId()))
+        var currentUserId = GetAuthenticatedUserId();
+        if (!CanManageEvent(schoolEvent, currentRole, currentUserId))
         {
             return Forbid();
         }
@@ -516,7 +577,98 @@ public sealed class EventsController(
         return Ok(waitlist);
     }
 
-    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [Authorize]
+    [HttpPost("{id:guid}/registrations/{registrationId:guid}/check-in")]
+    [ProducesResponseType<CheckInResultResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CheckInResultResponse>> CheckInRegistration(
+        Guid id,
+        Guid registrationId,
+        CancellationToken cancellationToken)
+    {
+        var schoolEvent = await _dbContext.Events
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        if (schoolEvent is null)
+        {
+            return NotFound();
+        }
+
+        var currentUserId = GetAuthenticatedUserId();
+        var currentRole = await _userRoleCache.GetRoleAsync(currentUserId, cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole, currentUserId))
+        {
+            return Forbid();
+        }
+
+        var booking = await _dbContext.Bookings
+            .Include(currentBooking => currentBooking.User)
+            .FirstOrDefaultAsync(
+                currentBooking => currentBooking.EventId == id && currentBooking.Id == registrationId,
+                cancellationToken);
+
+        if (booking is null)
+        {
+            return NotFound();
+        }
+
+        return await MarkBookingAttendedAsync(schoolEvent, booking, cancellationToken);
+    }
+
+    [Authorize]
+    [HttpPost("{id:guid}/verify-ticket")]
+    [ProducesResponseType<CheckInResultResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CheckInResultResponse>> VerifyTicket(
+        Guid id,
+        [FromBody] VerifyTicketRequest request,
+        CancellationToken cancellationToken)
+    {
+        var schoolEvent = await _dbContext.Events
+            .FirstOrDefaultAsync(currentEvent => currentEvent.Id == id, cancellationToken);
+        if (schoolEvent is null)
+        {
+            return NotFound();
+        }
+
+        var currentUserId = GetAuthenticatedUserId();
+        var currentRole = await _userRoleCache.GetRoleAsync(currentUserId, cancellationToken);
+        if (!CanManageEvent(schoolEvent, currentRole, currentUserId))
+        {
+            return Forbid();
+        }
+
+        var validation = _attendanceTokenService.ValidateToken(request.Payload);
+        if (!validation.IsValid || validation.Claims is null)
+        {
+            return BadRequest(CreateBadRequestProblemDetails(validation.Error ?? "Ticket payload is invalid."));
+        }
+
+        if (validation.Claims.EventId != id)
+        {
+            return BadRequest(CreateBadRequestProblemDetails("This ticket does not belong to the selected event."));
+        }
+
+        var booking = await _dbContext.Bookings
+            .Include(currentBooking => currentBooking.User)
+            .FirstOrDefaultAsync(
+                currentBooking => currentBooking.EventId == id && currentBooking.Id == validation.Claims.RegistrationId,
+                cancellationToken);
+
+        if (booking is null || booking.UserId != validation.Claims.UserId)
+        {
+            return BadRequest(CreateBadRequestProblemDetails("Ticket payload is invalid."));
+        }
+
+        return await MarkBookingAttendedAsync(schoolEvent, booking, cancellationToken);
+    }
+
+    [Authorize]
     [HttpPut("{id:guid}")]
     [ProducesResponseType<EventResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -553,6 +705,7 @@ public sealed class EventsController(
         var normalizedDescription = request.Description.Trim();
         var normalizedCategory = request.Category.Trim();
         var normalizedLocation = NormalizeOptionalValue(request.Location);
+        var originalCapacity = schoolEvent.Capacity;
         var publishedEventLogisticsChanged =
             schoolEvent.Status == EventStatus.Published
             && request.Status == EventStatus.Published
@@ -574,11 +727,38 @@ public sealed class EventsController(
         schoolEvent.Location = normalizedLocation;
         schoolEvent.Capacity = request.Capacity;
         schoolEvent.Status = request.Status;
-        schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
+        var now = _timeProvider.GetUtcNow();
+        schoolEvent.UpdatedAtUtc = now;
 
-        var removedPublicIds = ApplyEventImages(schoolEvent, request.Images, _timeProvider.GetUtcNow());
+        List<string> removedPublicIds;
+        CapacityResizeOutcome resizeOutcome = CapacityResizeOutcome.None;
+        removedPublicIds = ApplyEventImages(schoolEvent, request.Images, now);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        if (originalCapacity != request.Capacity)
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            await _dbContext.Database.ExecuteSqlRawAsync("LOCK TABLE bookings IN ACCESS EXCLUSIVE MODE", cancellationToken);
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            resizeOutcome = await ApplyCapacityResizeAsync(schoolEvent, originalCapacity, now, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            if (resizeOutcome.NotificationRequests.Count > 0)
+            {
+                await _notificationOutbox.EnqueueManyAsync(resizeOutcome.NotificationRequests, cancellationToken);
+            }
+
+            if (resizeOutcome.WaitlistChanged)
+            {
+                await EnqueueWaitlistPositionUpdatesAsync(schoolEvent, cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        else
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
         await DeleteImagesAsync(removedPublicIds, cancellationToken);
 
         if (publishedEventLogisticsChanged)
@@ -589,7 +769,7 @@ public sealed class EventsController(
         return Ok(ToEventResponse(schoolEvent));
     }
 
-    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [Authorize]
     [HttpPost("{id:guid}/publish")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -623,7 +803,7 @@ public sealed class EventsController(
         return Ok(ToEventResponse(schoolEvent));
     }
 
-    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [Authorize]
     [HttpPost("{id:guid}/cancel")]
     [ProducesResponseType<EventResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -649,6 +829,7 @@ public sealed class EventsController(
         if (schoolEvent.Status != EventStatus.Cancelled)
         {
             schoolEvent.Status = EventStatus.Cancelled;
+            schoolEvent.IsCheckInOpen = false;
             schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
             await _dbContext.SaveChangesAsync(cancellationToken);
             await EnqueueEventLifecycleNotificationAsync(schoolEvent, NotificationJobType.EventCancelled, cancellationToken);
@@ -657,7 +838,7 @@ public sealed class EventsController(
         return Ok(ToEventResponse(schoolEvent));
     }
 
-    [Authorize(Roles = RoleNames.OrganizerOrSuperAdmin)]
+    [Authorize]
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -709,6 +890,12 @@ public sealed class EventsController(
     private static bool CanManageEvents(UserRole? currentRole)
     {
         return currentRole is UserRole.Organizer or UserRole.SuperAdmin;
+    }
+
+    private static bool CanStartCheckIn(SchoolEvent schoolEvent, UserRole? currentRole, Guid currentUserId)
+    {
+        return currentRole == UserRole.SuperAdmin
+            || (currentRole == UserRole.Organizer && schoolEvent.OrganizerId == currentUserId);
     }
 
     private static bool TryMapBookingConflict(DbUpdateException exception, out string detail)
@@ -901,9 +1088,20 @@ public sealed class EventsController(
         };
     }
 
+    private static ProblemDetails CreateBadRequestProblemDetails(string detail)
+    {
+        return new ProblemDetails
+        {
+            Status = StatusCodes.Status400BadRequest,
+            Title = "Attendance validation failed",
+            Detail = detail
+        };
+    }
+
     private EventResponse ToEventResponse(
         SchoolEvent schoolEvent,
         int confirmedCount = 0,
+        int attendedCount = 0,
         int waitlistCount = 0)
     {
         return EventResponse.FromEntity(
@@ -917,7 +1115,76 @@ public sealed class EventsController(
                     image.SortOrder))
                 .ToList(),
             confirmedCount,
+            attendedCount,
             waitlistCount);
+    }
+
+    private async Task<ActionResult<CheckInResultResponse>> MarkBookingAttendedAsync(
+        SchoolEvent schoolEvent,
+        Booking booking,
+        CancellationToken cancellationToken)
+    {
+        if (schoolEvent.Status != EventStatus.Published)
+        {
+            return BadRequest(CreateBadRequestProblemDetails("Only published events can process check-in."));
+        }
+
+        if (!schoolEvent.IsCheckInOpen)
+        {
+            return BadRequest(CreateBadRequestProblemDetails("Check-in is not open for this event."));
+        }
+
+        if (booking.Status == BookingStatus.Waitlisted || booking.Status == BookingStatus.Cancelled)
+        {
+            return BadRequest(CreateBadRequestProblemDetails("Waitlisted/cancelled accounts cannot attend."));
+        }
+
+        if (booking.Status == BookingStatus.Attended)
+        {
+            return BadRequest(CreateBadRequestProblemDetails("This registration has already been checked in."));
+        }
+
+        if (booking.Status != BookingStatus.Confirmed)
+        {
+            return BadRequest(CreateBadRequestProblemDetails("Only confirmed registrations can be checked in."));
+        }
+
+        booking.Status = BookingStatus.Attended;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await EnqueueRegistrationAttendedNotificationAsync(booking, schoolEvent, cancellationToken);
+
+        var (confirmedCount, attendedCount, waitlistCount) = await GetEventAttendanceCountsAsync(schoolEvent.Id, cancellationToken);
+        return Ok(
+            new CheckInResultResponse(
+                schoolEvent.Id,
+                new OrganizerRegistrationResponse(
+                    booking.Id,
+                    booking.UserId,
+                    booking.User.DisplayName,
+                    booking.User.Email,
+                    booking.CreatedAtUtc,
+                    booking.Status,
+                    null),
+                confirmedCount,
+                attendedCount,
+                waitlistCount));
+    }
+
+    private async Task<(int ConfirmedCount, int AttendedCount, int WaitlistCount)> GetEventAttendanceCountsAsync(
+        Guid eventId,
+        CancellationToken cancellationToken)
+    {
+        var confirmedCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == eventId && booking.Status == BookingStatus.Confirmed,
+            cancellationToken);
+        var attendedCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == eventId && booking.Status == BookingStatus.Attended,
+            cancellationToken);
+        var waitlistCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == eventId && booking.Status == BookingStatus.Waitlisted,
+            cancellationToken);
+
+        return (confirmedCount, attendedCount, waitlistCount);
     }
 
     private async Task DeleteImagesAsync(IEnumerable<string> publicIds, CancellationToken cancellationToken)
@@ -1012,6 +1279,183 @@ public sealed class EventsController(
             cancellationToken);
     }
 
+    private async Task<CapacityResizeOutcome> ApplyCapacityResizeAsync(
+        SchoolEvent schoolEvent,
+        int originalCapacity,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (schoolEvent.Capacity == originalCapacity)
+        {
+            return CapacityResizeOutcome.None;
+        }
+
+        var notificationRequests = new List<OutboxNotificationRequest>();
+        var attendedCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Attended,
+            cancellationToken);
+
+        var confirmedBookings = await _dbContext.Bookings
+            .Where(booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Confirmed)
+            .OrderBy(booking => booking.CreatedAtUtc)
+            .ThenBy(booking => booking.Id)
+            .ToListAsync(cancellationToken);
+
+        var availableConfirmedSlots = Math.Max(schoolEvent.Capacity - attendedCount, 0);
+
+        if (availableConfirmedSlots > confirmedBookings.Count)
+        {
+            var bookingsToPromote = await _dbContext.Bookings
+                .Where(booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Waitlisted)
+                .OrderBy(booking => booking.CreatedAtUtc)
+                .ThenBy(booking => booking.Id)
+                .Take(availableConfirmedSlots - confirmedBookings.Count)
+                .ToListAsync(cancellationToken);
+
+            foreach (var booking in bookingsToPromote)
+            {
+                booking.Status = BookingStatus.Confirmed;
+                booking.ConfirmedAtUtc = now;
+                booking.CancelledAtUtc = null;
+
+                notificationRequests.Add(
+                    new OutboxNotificationRequest(
+                        NotificationJobType.WaitlistPromoted,
+                        $"You have a spot for {schoolEvent.Title}",
+                        $"You were promoted from the waitlist and now have a confirmed spot for {schoolEvent.Title}.",
+                        $"booking:{booking.Id}:WaitlistPromoted:{schoolEvent.Capacity}",
+                        booking.UserId,
+                        booking.EventId,
+                        booking.Id,
+                        new
+                        {
+                            eventTitle = schoolEvent.Title,
+                            startsAtUtc = schoolEvent.StartsAtUtc,
+                            location = schoolEvent.Location,
+                            status = booking.Status.ToString()
+                        }));
+            }
+
+            return new CapacityResizeOutcome(notificationRequests, bookingsToPromote.Count > 0);
+        }
+
+        if (availableConfirmedSlots < confirmedBookings.Count)
+        {
+            var bookingsToDemote = confirmedBookings
+                .OrderByDescending(booking => booking.CreatedAtUtc)
+                .ThenByDescending(booking => booking.Id)
+                .Take(confirmedBookings.Count - availableConfirmedSlots)
+                .ToList();
+
+            foreach (var booking in bookingsToDemote)
+            {
+                booking.Status = BookingStatus.Waitlisted;
+                booking.ConfirmedAtUtc = null;
+                booking.CancelledAtUtc = null;
+
+                notificationRequests.Add(
+                    new OutboxNotificationRequest(
+                        NotificationJobType.RegistrationDemotedToWaitlist,
+                        $"Seat released for {schoolEvent.Title}",
+                        $"Capacity changed for {schoolEvent.Title}, so your registration was moved back to the waitlist.",
+                        $"booking:{booking.Id}:DemotedToWaitlist:{schoolEvent.Capacity}",
+                        booking.UserId,
+                        booking.EventId,
+                        booking.Id,
+                        new
+                        {
+                            eventTitle = schoolEvent.Title,
+                            startsAtUtc = schoolEvent.StartsAtUtc,
+                            location = schoolEvent.Location,
+                            status = booking.Status.ToString()
+                        }));
+            }
+
+            return new CapacityResizeOutcome(notificationRequests, bookingsToDemote.Count > 0);
+        }
+
+        return CapacityResizeOutcome.None;
+    }
+
+    private async Task EnqueueCheckInOpenedNotificationAsync(
+        SchoolEvent schoolEvent,
+        CancellationToken cancellationToken)
+    {
+        await _notificationOutbox.EnqueueAsync(
+            new OutboxNotificationRequest(
+                NotificationJobType.CheckInOpened,
+                $"Check-in opened for {schoolEvent.Title}",
+                $"The organizer has opened check-in for {schoolEvent.Title}.",
+                $"event:{schoolEvent.Id}:checkin-opened:{schoolEvent.UpdatedAtUtc.ToUnixTimeMilliseconds()}",
+                EventId: schoolEvent.Id,
+                Payload: new
+                {
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    location = schoolEvent.Location,
+                    isCheckInOpen = schoolEvent.IsCheckInOpen
+                }),
+            cancellationToken);
+    }
+
+    private async Task EnqueueRegistrationAttendedNotificationAsync(
+        Booking booking,
+        SchoolEvent schoolEvent,
+        CancellationToken cancellationToken)
+    {
+        await _notificationOutbox.EnqueueAsync(
+            new OutboxNotificationRequest(
+                NotificationJobType.RegistrationAttended,
+                $"Checked in to {schoolEvent.Title}",
+                $"Your ticket was verified successfully for {schoolEvent.Title}. Enjoy the event.",
+                $"booking:{booking.Id}:attended",
+                booking.UserId,
+                schoolEvent.Id,
+                booking.Id,
+                new
+                {
+                    bookingId = booking.Id,
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    endsAtUtc = schoolEvent.EndsAtUtc,
+                    location = schoolEvent.Location,
+                    status = booking.Status.ToString(),
+                    checkedInAtUtc = _timeProvider.GetUtcNow()
+                }),
+            cancellationToken);
+    }
+
+    private async Task EnqueueWaitlistPositionUpdatesAsync(
+        SchoolEvent schoolEvent,
+        CancellationToken cancellationToken)
+    {
+        var waitlistedBookings = await _dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Waitlisted)
+            .OrderBy(booking => booking.CreatedAtUtc)
+            .ThenBy(booking => booking.Id)
+            .ToListAsync(cancellationToken);
+
+        var requests = waitlistedBookings.Select((booking, index) =>
+            new OutboxNotificationRequest(
+                NotificationJobType.WaitlistPositionChanged,
+                $"Waitlist position updated for {schoolEvent.Title}",
+                $"Your waitlist position for {schoolEvent.Title} is now #{index + 1}.",
+                $"booking:{booking.Id}:WaitlistPosition:{index + 1}",
+                booking.UserId,
+                booking.EventId,
+                booking.Id,
+                new
+                {
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    location = schoolEvent.Location,
+                    waitlistPosition = index + 1
+                }));
+
+        await _notificationOutbox.EnqueueManyAsync(requests, cancellationToken);
+    }
+
     private static bool HasPublishedEventLogisticsChanged(
         SchoolEvent schoolEvent,
         string title,
@@ -1029,5 +1473,12 @@ public sealed class EventsController(
             || schoolEvent.EndsAtUtc != endsAtUtc
             || schoolEvent.Location != location
             || schoolEvent.Capacity != capacity;
+    }
+
+    private sealed record CapacityResizeOutcome(
+        IReadOnlyList<OutboxNotificationRequest> NotificationRequests,
+        bool WaitlistChanged)
+    {
+        public static CapacityResizeOutcome None { get; } = new([], false);
     }
 }

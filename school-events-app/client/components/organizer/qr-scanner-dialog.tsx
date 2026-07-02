@@ -1,0 +1,216 @@
+"use client"
+
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Camera, CheckCircle2, Loader2, ScanLine, TriangleAlert } from "lucide-react"
+import type { Registration, SchoolEvent } from "@/lib/types"
+import { ApiError } from "@/lib/store"
+import { cn } from "@/lib/utils"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+
+type ScannerState = "idle" | "starting" | "scanning" | "success" | "error"
+
+type QrScannerDialogProps = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  event: SchoolEvent
+  onScan: (payload: string) => Promise<Registration>
+}
+
+export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScannerDialogProps) {
+  const [scannerState, setScannerState] = useState<ScannerState>("idle")
+  const [message, setMessage] = useState("Point the camera at a student's rotating QR ticket.")
+  const processingRef = useRef(false)
+  const resetTimerRef = useRef<number | null>(null)
+  const scannerId = useMemo(() => `qr-scanner-${event.id.replace(/[^a-zA-Z0-9]/g, "")}`, [event.id])
+
+  useEffect(() => {
+    if (!open) {
+      setScannerState("idle")
+      setMessage("Point the camera at a student's rotating QR ticket.")
+      return
+    }
+
+    let disposed = false
+    let scanner: { start: Function; stop: Function; clear: Function } | null = null
+    let scannerStarted = false
+
+    const resetProcessing = () => {
+      if (resetTimerRef.current) {
+        window.clearTimeout(resetTimerRef.current)
+      }
+
+      resetTimerRef.current = window.setTimeout(() => {
+        processingRef.current = false
+        setScannerState("scanning")
+        setMessage("Ready for the next ticket.")
+      }, 1400)
+    }
+
+    const startScanner = async () => {
+      setScannerState("starting")
+
+      try {
+        const { Html5Qrcode } = await import("html5-qrcode")
+        if (disposed) return
+
+        scanner = new Html5Qrcode(scannerId)
+        const cameras = await Html5Qrcode.getCameras().catch(() => [])
+        if (disposed) return
+
+        const preferredCamera = cameras.find((camera) => /back|rear|environment/i.test(camera.label))?.id ?? cameras[0]?.id
+        await scanner.start(
+          preferredCamera ?? { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: { width: 240, height: 240 },
+          },
+          async (decodedText: string) => {
+            if (processingRef.current) return
+
+            processingRef.current = true
+
+            try {
+              const registration = await onScan(decodedText)
+              if (disposed) return
+              await playSuccessTone()
+              setScannerState("success")
+              setMessage(`${registration.userName ?? "Student"} checked in.`)
+            } catch (error) {
+              if (disposed) return
+              setScannerState("error")
+              setMessage(error instanceof ApiError ? `${error.status} - ${error.message}` : "Could not verify this ticket.")
+            } finally {
+              if (!disposed) {
+                resetProcessing()
+              }
+            }
+          },
+          () => undefined,
+        )
+        scannerStarted = true
+
+        if (disposed) return
+        setScannerState("scanning")
+      } catch (error) {
+        if (disposed) return
+        setScannerState("error")
+        setMessage(error instanceof Error ? error.message : "Unable to access the camera.")
+      }
+    }
+
+    void startScanner()
+
+    return () => {
+      disposed = true
+      processingRef.current = false
+      if (resetTimerRef.current) {
+        window.clearTimeout(resetTimerRef.current)
+        resetTimerRef.current = null
+      }
+
+      const activeScanner = scanner
+      scanner = null
+      if (!activeScanner) return
+
+      const clearScanner = () => {
+        try {
+          activeScanner.clear()
+        } catch {
+          return
+        }
+      }
+
+      if (!scannerStarted) {
+        clearScanner()
+        return
+      }
+
+      void activeScanner.stop().catch(() => undefined).finally(clearScanner)
+    }
+  }, [event.id, onScan, open, scannerId])
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl gap-4 p-0 sm:max-w-2xl">
+        <div className="p-5">
+          <DialogHeader>
+            <DialogTitle>Scan QR Code Ticket</DialogTitle>
+            <DialogDescription>
+              {event.title}. The scanner uses the browser camera directly, so it works in laptops, mobile browsers, and Tauri webviews.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            <div
+              className={cn(
+                "overflow-hidden rounded-2xl border bg-black/90 p-3 transition-colors",
+                scannerState === "success" && "border-green-400 shadow-[0_0_0_1px_rgba(74,222,128,0.45)]",
+                scannerState === "error" && "border-destructive shadow-[0_0_0_1px_rgba(239,68,68,0.35)]",
+              )}
+            >
+              <div id={scannerId} className="aspect-square w-full overflow-hidden rounded-xl bg-black" />
+            </div>
+
+            <div className="flex flex-col gap-3 rounded-2xl border bg-card/70 p-4">
+              <div className="flex items-center gap-2">
+                {scannerState === "starting" ? (
+                  <Loader2 className="size-4 animate-spin text-cyan-300" />
+                ) : scannerState === "success" ? (
+                  <CheckCircle2 className="size-4 text-green-400" />
+                ) : scannerState === "error" ? (
+                  <TriangleAlert className="size-4 text-destructive" />
+                ) : scannerState === "scanning" ? (
+                  <ScanLine className="size-4 text-cyan-300" />
+                ) : (
+                  <Camera className="size-4 text-muted-foreground" />
+                )}
+                <p className="text-sm font-medium">
+                  {scannerState === "starting"
+                    ? "Starting camera"
+                    : scannerState === "success"
+                      ? "Ticket accepted"
+                      : scannerState === "error"
+                        ? "Verification failed"
+                        : scannerState === "scanning"
+                          ? "Scanner live"
+                          : "Scanner idle"}
+                </p>
+              </div>
+
+              <p className="text-sm text-muted-foreground">{message}</p>
+
+              <div className="rounded-xl border bg-background/70 p-3 text-xs text-muted-foreground">
+                The event check-in gate must stay open. Each ticket rotates every 30 seconds, and expired payloads are rejected by the API.
+              </div>
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+async function playSuccessTone() {
+  if (typeof window === "undefined") return
+
+  const AudioContextCtor = window.AudioContext ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!AudioContextCtor) return
+
+  const context = new AudioContextCtor()
+  const oscillator = context.createOscillator()
+  const gain = context.createGain()
+
+  oscillator.type = "sine"
+  oscillator.frequency.setValueAtTime(880, context.currentTime)
+  gain.gain.setValueAtTime(0.0001, context.currentTime)
+  gain.gain.exponentialRampToValueAtTime(0.08, context.currentTime + 0.02)
+  gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.22)
+
+  oscillator.connect(gain)
+  gain.connect(context.destination)
+  oscillator.start()
+  oscillator.stop(context.currentTime + 0.24)
+
+  await new Promise((resolve) => window.setTimeout(resolve, 260))
+  await context.close().catch(() => undefined)
+}

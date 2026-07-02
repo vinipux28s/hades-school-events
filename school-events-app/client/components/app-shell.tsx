@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils"
 import { StudentCatalog } from "@/components/student/student-catalog"
 import { StudentEventPage } from "@/components/student/student-event-page"
 import { MyRegistrations } from "@/components/student/my-registrations"
+import { StudentTicketPage } from "@/components/student/student-ticket-page"
 import { OrganizerEvents } from "@/components/organizer/organizer-events"
 import { OrganizerEventPage } from "@/components/organizer/organizer-event-page"
 import { ActivityCenter } from "@/components/notifications/activity-center"
@@ -226,7 +227,8 @@ export function AppShell() {
           <main className="flex-1 px-4 py-5 sm:px-6 md:px-8 lg:px-10 lg:py-8">
             <div className="mx-auto w-full max-w-[1320px]">
               {view === "events" && (route.startsWith("/dashboard/browse/event") ? <StudentEventPage /> : <StudentCatalog />)}
-              {view === "registrations" && <MyRegistrations />}
+              {view === "registrations" &&
+                (route.startsWith("/dashboard/registrations/ticket") ? <StudentTicketPage /> : <MyRegistrations />)}
               {view === "manage" &&
                 (route.startsWith("/dashboard/manage/event") ? <OrganizerEventPage /> : <OrganizerEvents />)}
               {view === "activity" &&

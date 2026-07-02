@@ -24,6 +24,8 @@ public sealed class SchoolEvent
 
     public EventStatus Status { get; set; } = EventStatus.Draft;
 
+    public bool IsCheckInOpen { get; set; }
+
     public DateTimeOffset CreatedAtUtc { get; set; }
 
     public DateTimeOffset UpdatedAtUtc { get; set; }

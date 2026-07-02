@@ -24,7 +24,7 @@ public sealed class BookingConfiguration : IEntityTypeConfiguration<Booking>
                 booking.EventId,
                 booking.UserId
             })
-            .HasFilter("\"Status\" IN ('Confirmed', 'Waitlisted')")
+            .HasFilter("\"Status\" IN ('Confirmed', 'Waitlisted', 'Attended')")
             .IsUnique();
 
         builder.HasIndex(booking => new

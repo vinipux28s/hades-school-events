@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react"
 import {
   ApiError,
   activeRegistration,
-  confirmedCount,
+  occupiedCount,
   useStore,
   waitlistCount,
   waitlistPosition,
@@ -140,24 +140,25 @@ export function StudentEventPage() {
       </div>
       <StudentEventDetail
         event={event}
-        confirmed={confirmedCount(state, event.id)}
+        confirmed={occupiedCount(state, event.id)}
         waitlist={waitlistCount(state, event.id)}
         registration={registration}
         waitlistPosition={position}
         busy={actionId === event.id || actionId === registration?.id}
         onRegister={() => setConfirmingRegister(true)}
         onCancel={() => setConfirmingCancel(true)}
+        onOpenTicket={() => registration && navigate(`/dashboard/registrations/ticket?id=${registration.id}`)}
       />
       <ConfirmDialog
         open={confirmingRegister}
         onOpenChange={setConfirmingRegister}
-        title={`${confirmedCount(state, event.id) >= event.capacity ? "Join waitlist" : "Register"} for "${event.title}"?`}
+        title={`${occupiedCount(state, event.id) >= event.capacity ? "Join waitlist" : "Register"} for "${event.title}"?`}
         description={
-          confirmedCount(state, event.id) >= event.capacity
+          occupiedCount(state, event.id) >= event.capacity
             ? "This event is full. You will be added to the waitlist if you continue."
             : "Your registration will reserve a seat if capacity is still available."
         }
-        confirmLabel={actionId === event.id ? "Working..." : confirmedCount(state, event.id) >= event.capacity ? "Join waitlist" : "Register"}
+        confirmLabel={actionId === event.id ? "Working..." : occupiedCount(state, event.id) >= event.capacity ? "Join waitlist" : "Register"}
         onConfirm={() => void onRegister()}
       />
       <ConfirmDialog

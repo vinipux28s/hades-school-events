@@ -21,9 +21,6 @@ android {
         applicationId = "com.hades.events.app"
         minSdk = 24
         targetSdk = 36
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
