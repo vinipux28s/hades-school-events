@@ -72,6 +72,8 @@ import type {
 export { ApiError }
 export const DEMO_LOGIN_PASSWORD = ""
 
+type SessionEndReason = "session-expired" | "role-updated"
+
 function isUnauthorizedError(error: unknown): error is ApiError {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
 }
@@ -161,12 +163,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }))
   }, [])
 
-  const expireSession = useCallback(() => {
+  const expireSession = useCallback((reason: SessionEndReason = "session-expired") => {
     clearAuth()
     setAuth(emptyAuthState)
     setPendingPublishedEvents([])
     setState((current) => ({ ...current, registrations: [], users: [], notifications: [] }))
-    navigate("/login?reason=session-expired")
+    navigate(`/login?reason=${reason}`)
   }, [navigate])
 
   const rethrowIfUnauthorized = useCallback(
@@ -880,7 +882,7 @@ function useNotificationStream({
 }: {
   auth: AuthState
   ready: boolean
-  expireSession: () => void
+  expireSession: (reason?: SessionEndReason) => void
   refreshSession: () => Promise<void>
   mergeRegistrations: (incoming: Registration[]) => void
   recentLocalBookingIdsRef: MutableRefObject<Set<string>>
@@ -1021,7 +1023,7 @@ function useNotificationStream({
 
       if (notification.type === "UserRoleDemoted") {
         toast.info(notification.subject)
-        expireSession()
+        expireSession("role-updated")
         return
       }
 

@@ -19,7 +19,9 @@ import { Separator } from "@/components/ui/separator"
 export function AuthScreen() {
   const { navigate, route } = useStore()
   const defaultTab = route.startsWith("/signup") ? "signup" : "login"
-  const sessionExpired = new URLSearchParams(route.split("?")[1] ?? "").get("reason") === "session-expired"
+  const authReason = new URLSearchParams(route.split("?")[1] ?? "").get("reason")
+  const sessionExpired = authReason === "session-expired"
+  const roleUpdated = authReason === "role-updated"
 
   useEffect(() => {
     if (route.startsWith("/login") || route.startsWith("/signup")) {
@@ -91,6 +93,11 @@ export function AuthScreen() {
           <CardDescription>Sign in or create a student account to continue.</CardDescription>
         </CardHeader>
         <CardContent>
+          {roleUpdated && (
+            <div className="mb-4 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
+              Your account role was updated. Sign in again to continue with your new permissions.
+            </div>
+          )}
           {sessionExpired && (
             <div className="mb-4 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
               Your session expired. Sign in again to continue.
