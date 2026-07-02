@@ -780,6 +780,7 @@ public sealed class Worker(
             case NotificationJobType.WaitlistPromoted:
             case NotificationJobType.WaitlistPositionChanged:
             case NotificationJobType.RegistrationAttended:
+            case NotificationJobType.RegistrationDemotedToWaitlist:
                 await PublishEventStatsChangedAsync(dbContext, job.EventId.Value, cancellationToken);
                 break;
         }
@@ -912,6 +913,7 @@ public sealed class Worker(
             or NotificationJobType.EventUpdated
             or NotificationJobType.EventCancelled
             or NotificationJobType.RegistrationAttended
+            or NotificationJobType.RegistrationDemotedToWaitlist
             or NotificationJobType.UserRegistered;
     }
 
@@ -920,7 +922,8 @@ public sealed class Worker(
         return jobType is NotificationJobType.EventUpdated
             or NotificationJobType.EventCancelled
             or NotificationJobType.WaitlistPromoted
-            or NotificationJobType.RegistrationAttended;
+            or NotificationJobType.RegistrationAttended
+            or NotificationJobType.RegistrationDemotedToWaitlist;
     }
 
     private static bool ShouldForceInApp(NotificationJobType jobType)
@@ -929,6 +932,7 @@ public sealed class Worker(
             or NotificationJobType.EventUpdated
             or NotificationJobType.WaitlistPromoted
             or NotificationJobType.RegistrationAttended
+            or NotificationJobType.RegistrationDemotedToWaitlist
             or NotificationJobType.OrganizerRegistrationAlert;
     }
 

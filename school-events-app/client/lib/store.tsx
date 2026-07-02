@@ -948,6 +948,7 @@ function useNotificationStream({
           notification.type === "RegistrationConfirmed" ||
           notification.type === "RegistrationWaitlisted" ||
           notification.type === "RegistrationAttended" ||
+          notification.type === "RegistrationDemotedToWaitlist" ||
           notification.type === "WaitlistPromoted" ||
           notification.type === "WaitlistPositionChanged"
 
@@ -1622,6 +1623,10 @@ function mapRegistrationStatusFromNotification(
   if (status === 4 || status === "4" || status === "ATTENDED" || status === "Attended") return "ATTENDED"
 
   if (notificationType === "RegistrationWaitlisted" || notificationType === "WaitlistPositionChanged") {
+    return "WAITLISTED"
+  }
+
+  if (notificationType === "RegistrationDemotedToWaitlist") {
     return "WAITLISTED"
   }
 

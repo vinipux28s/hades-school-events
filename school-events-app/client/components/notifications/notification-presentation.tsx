@@ -122,6 +122,13 @@ const NOTIFICATION_PRESENTATION: Record<NotificationType, NotificationPresentati
     badgeClassName: "border-cyan-400/30 bg-cyan-400/10 text-cyan-100",
     iconClassName: "text-cyan-200",
   },
+  RegistrationDemotedToWaitlist: {
+    icon: CircleAlert,
+    label: "Moved to waitlist",
+    accentClassName: "bg-amber-500",
+    badgeClassName: "border-amber-400/30 bg-amber-400/10 text-amber-100",
+    iconClassName: "text-amber-200",
+  },
   CheckInOpened: {
     icon: BellRing,
     label: "Check-in opened",

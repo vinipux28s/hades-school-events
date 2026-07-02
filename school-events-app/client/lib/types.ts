@@ -157,6 +157,7 @@ export type NotificationType =
   | "UserRoleDemoted"
   | "UserRegistered"
   | "RegistrationAttended"
+  | "RegistrationDemotedToWaitlist"
   | "CheckInOpened"
   | "WaitlistPositionChanged"
 

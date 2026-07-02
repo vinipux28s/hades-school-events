@@ -21,6 +21,7 @@ public static class NotificationMetadata
             NotificationJobType.WaitlistPositionChanged => "list-ordered",
             NotificationJobType.CheckInOpened => "scan-qr-code",
             NotificationJobType.RegistrationAttended => "badge-check",
+            NotificationJobType.RegistrationDemotedToWaitlist => "arrow-down-wide-narrow",
             _ => "bell"
         };
     }

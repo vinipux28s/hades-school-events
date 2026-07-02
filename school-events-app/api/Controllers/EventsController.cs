@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Data;
 using api.Contracts.Events;
 using api.Contracts.Registrations;
 using api.Data;
@@ -704,6 +705,7 @@ public sealed class EventsController(
         var normalizedDescription = request.Description.Trim();
         var normalizedCategory = request.Category.Trim();
         var normalizedLocation = NormalizeOptionalValue(request.Location);
+        var originalCapacity = schoolEvent.Capacity;
         var publishedEventLogisticsChanged =
             schoolEvent.Status == EventStatus.Published
             && request.Status == EventStatus.Published
@@ -725,11 +727,37 @@ public sealed class EventsController(
         schoolEvent.Location = normalizedLocation;
         schoolEvent.Capacity = request.Capacity;
         schoolEvent.Status = request.Status;
-        schoolEvent.UpdatedAtUtc = _timeProvider.GetUtcNow();
+        var now = _timeProvider.GetUtcNow();
+        schoolEvent.UpdatedAtUtc = now;
 
-        var removedPublicIds = ApplyEventImages(schoolEvent, request.Images, _timeProvider.GetUtcNow());
+        List<string> removedPublicIds;
+        CapacityResizeOutcome resizeOutcome = CapacityResizeOutcome.None;
+        removedPublicIds = ApplyEventImages(schoolEvent, request.Images, now);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        if (originalCapacity != request.Capacity)
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            await _dbContext.Database.ExecuteSqlRawAsync("LOCK TABLE bookings IN ACCESS EXCLUSIVE MODE", cancellationToken);
+
+            resizeOutcome = await ApplyCapacityResizeAsync(schoolEvent, originalCapacity, now, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            if (resizeOutcome.NotificationRequests.Count > 0)
+            {
+                await _notificationOutbox.EnqueueManyAsync(resizeOutcome.NotificationRequests, cancellationToken);
+            }
+
+            if (resizeOutcome.WaitlistChanged)
+            {
+                await EnqueueWaitlistPositionUpdatesAsync(schoolEvent, cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        else
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
         await DeleteImagesAsync(removedPublicIds, cancellationToken);
 
         if (publishedEventLogisticsChanged)
@@ -1250,6 +1278,104 @@ public sealed class EventsController(
             cancellationToken);
     }
 
+    private async Task<CapacityResizeOutcome> ApplyCapacityResizeAsync(
+        SchoolEvent schoolEvent,
+        int originalCapacity,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (schoolEvent.Capacity == originalCapacity)
+        {
+            return CapacityResizeOutcome.None;
+        }
+
+        var notificationRequests = new List<OutboxNotificationRequest>();
+        var attendedCount = await _dbContext.Bookings.CountAsync(
+            booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Attended,
+            cancellationToken);
+
+        var confirmedBookings = await _dbContext.Bookings
+            .Where(booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Confirmed)
+            .OrderBy(booking => booking.CreatedAtUtc)
+            .ThenBy(booking => booking.Id)
+            .ToListAsync(cancellationToken);
+
+        var availableConfirmedSlots = Math.Max(schoolEvent.Capacity - attendedCount, 0);
+
+        if (availableConfirmedSlots > confirmedBookings.Count)
+        {
+            var bookingsToPromote = await _dbContext.Bookings
+                .Where(booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Waitlisted)
+                .OrderBy(booking => booking.CreatedAtUtc)
+                .ThenBy(booking => booking.Id)
+                .Take(availableConfirmedSlots - confirmedBookings.Count)
+                .ToListAsync(cancellationToken);
+
+            foreach (var booking in bookingsToPromote)
+            {
+                booking.Status = BookingStatus.Confirmed;
+                booking.ConfirmedAtUtc = now;
+                booking.CancelledAtUtc = null;
+
+                notificationRequests.Add(
+                    new OutboxNotificationRequest(
+                        NotificationJobType.WaitlistPromoted,
+                        $"You have a spot for {schoolEvent.Title}",
+                        $"You were promoted from the waitlist and now have a confirmed spot for {schoolEvent.Title}.",
+                        $"booking:{booking.Id}:WaitlistPromoted:{schoolEvent.Capacity}",
+                        booking.UserId,
+                        booking.EventId,
+                        booking.Id,
+                        new
+                        {
+                            eventTitle = schoolEvent.Title,
+                            startsAtUtc = schoolEvent.StartsAtUtc,
+                            location = schoolEvent.Location,
+                            status = booking.Status.ToString()
+                        }));
+            }
+
+            return new CapacityResizeOutcome(notificationRequests, bookingsToPromote.Count > 0);
+        }
+
+        if (availableConfirmedSlots < confirmedBookings.Count)
+        {
+            var bookingsToDemote = confirmedBookings
+                .OrderByDescending(booking => booking.CreatedAtUtc)
+                .ThenByDescending(booking => booking.Id)
+                .Take(confirmedBookings.Count - availableConfirmedSlots)
+                .ToList();
+
+            foreach (var booking in bookingsToDemote)
+            {
+                booking.Status = BookingStatus.Waitlisted;
+                booking.ConfirmedAtUtc = null;
+                booking.CancelledAtUtc = null;
+
+                notificationRequests.Add(
+                    new OutboxNotificationRequest(
+                        NotificationJobType.RegistrationDemotedToWaitlist,
+                        $"Seat released for {schoolEvent.Title}",
+                        $"Capacity changed for {schoolEvent.Title}, so your registration was moved back to the waitlist.",
+                        $"booking:{booking.Id}:DemotedToWaitlist:{schoolEvent.Capacity}",
+                        booking.UserId,
+                        booking.EventId,
+                        booking.Id,
+                        new
+                        {
+                            eventTitle = schoolEvent.Title,
+                            startsAtUtc = schoolEvent.StartsAtUtc,
+                            location = schoolEvent.Location,
+                            status = booking.Status.ToString()
+                        }));
+            }
+
+            return new CapacityResizeOutcome(notificationRequests, bookingsToDemote.Count > 0);
+        }
+
+        return CapacityResizeOutcome.None;
+    }
+
     private async Task EnqueueCheckInOpenedNotificationAsync(
         SchoolEvent schoolEvent,
         CancellationToken cancellationToken)
@@ -1298,6 +1424,37 @@ public sealed class EventsController(
             cancellationToken);
     }
 
+    private async Task EnqueueWaitlistPositionUpdatesAsync(
+        SchoolEvent schoolEvent,
+        CancellationToken cancellationToken)
+    {
+        var waitlistedBookings = await _dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Waitlisted)
+            .OrderBy(booking => booking.CreatedAtUtc)
+            .ThenBy(booking => booking.Id)
+            .ToListAsync(cancellationToken);
+
+        var requests = waitlistedBookings.Select((booking, index) =>
+            new OutboxNotificationRequest(
+                NotificationJobType.WaitlistPositionChanged,
+                $"Waitlist position updated for {schoolEvent.Title}",
+                $"Your waitlist position for {schoolEvent.Title} is now #{index + 1}.",
+                $"booking:{booking.Id}:WaitlistPosition:{index + 1}",
+                booking.UserId,
+                booking.EventId,
+                booking.Id,
+                new
+                {
+                    eventTitle = schoolEvent.Title,
+                    startsAtUtc = schoolEvent.StartsAtUtc,
+                    location = schoolEvent.Location,
+                    waitlistPosition = index + 1
+                }));
+
+        await _notificationOutbox.EnqueueManyAsync(requests, cancellationToken);
+    }
+
     private static bool HasPublishedEventLogisticsChanged(
         SchoolEvent schoolEvent,
         string title,
@@ -1315,5 +1472,12 @@ public sealed class EventsController(
             || schoolEvent.EndsAtUtc != endsAtUtc
             || schoolEvent.Location != location
             || schoolEvent.Capacity != capacity;
+    }
+
+    private sealed record CapacityResizeOutcome(
+        IReadOnlyList<OutboxNotificationRequest> NotificationRequests,
+        bool WaitlistChanged)
+    {
+        public static CapacityResizeOutcome None { get; } = new([], false);
     }
 }
