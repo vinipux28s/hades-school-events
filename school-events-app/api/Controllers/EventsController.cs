@@ -1381,21 +1381,44 @@ public sealed class EventsController(
         SchoolEvent schoolEvent,
         CancellationToken cancellationToken)
     {
-        await _notificationOutbox.EnqueueAsync(
+        var confirmedBookings = await _dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.EventId == schoolEvent.Id && booking.Status == BookingStatus.Confirmed)
+            .OrderBy(booking => booking.CreatedAtUtc)
+            .ThenBy(booking => booking.Id)
+            .ToListAsync(cancellationToken);
+
+        if (confirmedBookings.Count == 0)
+        {
+            _logger.LogInformation(
+                "Check-in opened for event {EventId}, but no confirmed bookings were found for notification enqueue.",
+                schoolEvent.Id);
+            return;
+        }
+
+        var idempotencySuffix = schoolEvent.UpdatedAtUtc.ToUnixTimeMilliseconds();
+        var requests = confirmedBookings.Select(booking =>
             new OutboxNotificationRequest(
                 NotificationJobType.CheckInOpened,
                 $"Check-in opened for {schoolEvent.Title}",
                 $"The organizer has opened check-in for {schoolEvent.Title}.",
-                $"event:{schoolEvent.Id}:checkin-opened:{schoolEvent.UpdatedAtUtc.ToUnixTimeMilliseconds()}",
-                EventId: schoolEvent.Id,
-                Payload: new
+                $"event:{schoolEvent.Id}:checkin-opened:{booking.UserId}:{idempotencySuffix}",
+                booking.UserId,
+                schoolEvent.Id,
+                booking.Id,
+                new
                 {
                     eventTitle = schoolEvent.Title,
                     startsAtUtc = schoolEvent.StartsAtUtc,
                     location = schoolEvent.Location,
                     isCheckInOpen = schoolEvent.IsCheckInOpen
-                }),
-            cancellationToken);
+                }));
+
+        await _notificationOutbox.EnqueueManyAsync(requests, cancellationToken);
+        _logger.LogInformation(
+            "Enqueued {Count} check-in opened notification jobs for event {EventId}.",
+            confirmedBookings.Count,
+            schoolEvent.Id);
     }
 
     private async Task EnqueueRegistrationAttendedNotificationAsync(
