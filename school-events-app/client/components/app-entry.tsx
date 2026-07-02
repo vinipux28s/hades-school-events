@@ -18,11 +18,19 @@ function Gate() {
     )
   }
 
-  if (currentUser && auth.user && !auth.user.linkedProviders.includes("Local")) {
-    return <PasswordOnboarding />
+  if (route.startsWith("/login") || route.startsWith("/signup")) {
+    return <AuthScreen />
   }
 
-  if (currentUser || route.startsWith("/dashboard/browse")) {
+  if (currentUser && auth.token) {
+    if (!auth.user?.linkedProviders.includes("Local")) {
+      return <PasswordOnboarding />
+    }
+
+    return <AppShell />
+  }
+
+  if (route.startsWith("/dashboard/browse")) {
     return <AppShell />
   }
 

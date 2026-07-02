@@ -19,11 +19,13 @@ public sealed class AdminController(
     SchoolEventsDbContext dbContext,
     IUserRoleCache userRoleCache,
     INotificationOutbox notificationOutbox,
+    IUserRealtimePublisher userRealtimePublisher,
     TimeProvider timeProvider) : ControllerBase
 {
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly IUserRoleCache _userRoleCache = userRoleCache;
     private readonly INotificationOutbox _notificationOutbox = notificationOutbox;
+    private readonly IUserRealtimePublisher _userRealtimePublisher = userRealtimePublisher;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     [HttpGet]
@@ -86,6 +88,11 @@ public sealed class AdminController(
 
         await _dbContext.SaveChangesAsync(cancellationToken);
         await _userRoleCache.RemoveAsync(user.Id, cancellationToken);
+        await _userRealtimePublisher.PublishRoleUpdatedAsync(
+            user.Id,
+            UserRole.Student.ToString(),
+            UserRole.Organizer.ToString(),
+            cancellationToken);
 
         return NoContent();
     }
@@ -132,6 +139,11 @@ public sealed class AdminController(
         user.UpdatedAtUtc = _timeProvider.GetUtcNow();
         await _dbContext.SaveChangesAsync(cancellationToken);
         await _userRoleCache.RemoveAsync(user.Id, cancellationToken);
+        await _userRealtimePublisher.PublishRoleUpdatedAsync(
+            user.Id,
+            previousRole.ToString(),
+            request.Role.ToString(),
+            cancellationToken);
 
         if (previousRole == UserRole.Organizer && request.Role == UserRole.Student)
         {

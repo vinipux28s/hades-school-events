@@ -72,6 +72,10 @@ import type {
 export { ApiError }
 export const DEMO_LOGIN_PASSWORD = ""
 
+function isUnauthorizedError(error: unknown): error is ApiError {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403)
+}
+
 const emptyFilters: EventFilters = {
   name: "",
   category: "",
@@ -167,9 +171,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const rethrowIfUnauthorized = useCallback(
     (error: unknown): never => {
-      if (error instanceof ApiError && error.status === 401) {
+      if (isUnauthorizedError(error)) {
         expireSession()
-        throw new ApiError(401, "Session expired. Please sign in again.")
+        throw new ApiError(error.status, "Session expired. Please sign in again.")
       }
 
       throw error
@@ -435,7 +439,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return
     void refreshEvents().catch((error) => {
-      if (error instanceof ApiError && error.status === 401) {
+      if (isUnauthorizedError(error)) {
         expireSession()
         return
       }
@@ -448,7 +452,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     fetchMyRegistrations(auth)
       .then(mergeRegistrations)
       .catch((error) => {
-        if (error instanceof ApiError && error.status === 401) {
+        if (isUnauthorizedError(error)) {
           expireSession()
         }
       })
@@ -465,7 +469,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     fetchNotificationPreferences(auth)
       .then(setNotificationPreferences)
       .catch((error) => {
-        if (error instanceof ApiError && error.status === 401) {
+        if (isUnauthorizedError(error)) {
           expireSession()
         }
       })
@@ -475,7 +479,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setState((current) => ({ ...current, notifications: mergeNotifications(current.notifications, notifications) }))
       })
       .catch((error) => {
-        if (error instanceof ApiError && error.status === 401) {
+        if (isUnauthorizedError(error)) {
           expireSession()
         }
       })
@@ -485,6 +489,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     auth,
     ready,
     expireSession,
+    refreshSession,
     mergeRegistrations,
     recentLocalBookingIdsRef,
     setPendingPublishedEvents,
@@ -865,6 +870,7 @@ function useNotificationStream({
   auth,
   ready,
   expireSession,
+  refreshSession,
   mergeRegistrations,
   recentLocalBookingIdsRef,
   setPendingPublishedEvents,
@@ -875,6 +881,7 @@ function useNotificationStream({
   auth: AuthState
   ready: boolean
   expireSession: () => void
+  refreshSession: () => Promise<void>
   mergeRegistrations: (incoming: Registration[]) => void
   recentLocalBookingIdsRef: MutableRefObject<Set<string>>
   setPendingPublishedEvents: Dispatch<SetStateAction<SchoolEvent[]>>
@@ -1204,6 +1211,14 @@ function useNotificationStream({
       }
     }
 
+    const handleRoleUpdated = (event: Event) => {
+      if (streamRef.current !== stream) return
+      debugStreamEvent(event)
+      void refreshSession().catch(() => {
+        expireSession()
+      })
+    }
+
     const handleError = (err: Event) => {
       if (streamRef.current !== stream) return
       console.debug("SSE error", err)
@@ -1219,6 +1234,7 @@ function useNotificationStream({
     stream.addEventListener("ping", handlePing)
     stream.addEventListener("notification_history", handleNotificationHistory)
     stream.addEventListener("notification", handleNotification)
+    stream.addEventListener("ROLE_UPDATED", handleRoleUpdated)
     stream.addEventListener("EVENT_PUBLISHED", handleEventLifecycle)
     stream.addEventListener("EVENT_UPDATED", handleEventLifecycle)
     stream.addEventListener("EVENT_CANCELLED", handleEventLifecycle)
@@ -1231,6 +1247,7 @@ function useNotificationStream({
       stream.removeEventListener("ping", handlePing)
       stream.removeEventListener("notification_history", handleNotificationHistory)
       stream.removeEventListener("notification", handleNotification)
+      stream.removeEventListener("ROLE_UPDATED", handleRoleUpdated)
       stream.removeEventListener("EVENT_PUBLISHED", handleEventLifecycle)
       stream.removeEventListener("EVENT_UPDATED", handleEventLifecycle)
       stream.removeEventListener("EVENT_CANCELLED", handleEventLifecycle)
@@ -1250,6 +1267,7 @@ function useNotificationStream({
   }, [
     auth,
     expireSession,
+    refreshSession,
     mergeRegistrations,
     ready,
     recentLocalBookingIdsRef,

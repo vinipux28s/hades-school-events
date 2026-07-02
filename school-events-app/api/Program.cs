@@ -107,6 +107,7 @@ builder.Services.AddSingleton<IAttendanceTokenService, AttendanceTokenService>()
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<INotificationOutbox, NotificationOutbox>();
+builder.Services.AddSingleton<IUserRealtimePublisher, RedisUserRealtimePublisher>();
 builder.Services.AddSingleton<IEventImageStorage, CloudinaryEventImageStorage>();
 builder.Services.AddSingleton<IUserRoleCache, UserRoleCache>();
 builder.Services.AddScoped<SuperAdminSeedInitializer>();
