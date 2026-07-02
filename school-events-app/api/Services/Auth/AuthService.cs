@@ -81,26 +81,45 @@ public sealed class AuthService(
         });
 
         _dbContext.Users.Add(user);
-        await _dbContext.SaveChangesAsync(cancellationToken);
 
-        // enqueue a welcome email via the notification outbox (best-effort)
-        try
+        NotificationJob? welcomeJob = null;
+        await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            await _notificationOutbox.EnqueueAsync(
-                new api.Services.Notifications.OutboxNotificationRequest(
-                    api.Data.Enums.NotificationJobType.UserRegistered,
-                    "Welcome to Hades",
-                    $"Welcome {user.DisplayName ?? user.Email}! Your account is ready.",
-                    $"welcome:user:{user.Id}",
-                    user.Id,
-                    null,
-                    null,
-                    new { userEmail = user.Email, displayName = user.DisplayName }),
-                cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            try
+            {
+                welcomeJob = await _notificationOutbox.EnqueueAsync(
+                    new api.Services.Notifications.OutboxNotificationRequest(
+                        api.Data.Enums.NotificationJobType.UserRegistered,
+                        "Welcome to Hades",
+                        $"Welcome {user.DisplayName ?? user.Email}! Your account is ready.",
+                        $"welcome:user:{user.Id}",
+                        user.Id,
+                        null,
+                        null,
+                        new { userEmail = user.Email, displayName = user.DisplayName }),
+                    cancellationToken);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch
+            {
+                // Do not block registration on welcome notification staging failures.
+            }
+
+            await transaction.CommitAsync(cancellationToken);
         }
-        catch
+
+        if (welcomeJob is not null)
         {
-            // swallow - do not block registration on email enqueue failure
+            try
+            {
+                await _notificationOutbox.SignalInsertedJobsAsync([welcomeJob.Id], cancellationToken);
+            }
+            catch
+            {
+                // Best-effort worker wake-up only.
+            }
         }
 
         return await IssueAuthResponseAsync(user, cancellationToken);

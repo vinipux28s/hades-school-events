@@ -18,17 +18,69 @@ public sealed class NotificationOutbox(SchoolEventsDbContext dbContext, TimeProv
         OutboxNotificationRequest request,
         CancellationToken cancellationToken)
     {
-        _logger.LogDebug("EnqueueAsync called: Type={Type} IdempotencyKey={Key} UserId={UserId} EventId={EventId} BookingId={BookingId}", request.Type, request.IdempotencyKey, request.UserId, request.EventId, request.BookingId);
-        var now = _timeProvider.GetUtcNow();
+        var job = await StageJobAsync(request, cancellationToken);
+        if (_dbContext.Database.CurrentTransaction is null)
+        {
+            await PersistAndSignalAsync([job], cancellationToken);
+        }
+
+        return job;
+    }
+
+    public async Task<IReadOnlyList<NotificationJob>> EnqueueManyAsync(
+        IEnumerable<OutboxNotificationRequest> requests,
+        CancellationToken cancellationToken)
+    {
+        var jobs = new List<NotificationJob>();
+        foreach (var request in requests)
+        {
+            jobs.Add(await StageJobAsync(request, cancellationToken));
+        }
+
+        if (jobs.Count > 0 && _dbContext.Database.CurrentTransaction is null)
+        {
+            await PersistAndSignalAsync(jobs, cancellationToken);
+        }
+
+        return jobs;
+    }
+
+    public async Task SignalInsertedJobsAsync(IEnumerable<Guid> jobIds, CancellationToken cancellationToken)
+    {
+        foreach (var jobId in jobIds.Distinct())
+        {
+            await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_notify({OutboxInsertedSignalChannel}, {jobId.ToString()})",
+                cancellationToken);
+            _logger.LogDebug("Signaled notification worker for job {JobId}", jobId);
+        }
+    }
+
+    private async Task<NotificationJob> StageJobAsync(
+        OutboxNotificationRequest request,
+        CancellationToken cancellationToken)
+    {
+        _logger.LogDebug(
+            "Staging notification job: Type={Type} IdempotencyKey={Key} UserId={UserId} EventId={EventId} BookingId={BookingId}",
+            request.Type,
+            request.IdempotencyKey,
+            request.UserId,
+            request.EventId,
+            request.BookingId);
+
         var existingJob = await _dbContext.NotificationJobs
             .FirstOrDefaultAsync(job => job.IdempotencyKey == request.IdempotencyKey, cancellationToken);
 
         if (existingJob is not null)
         {
-            _logger.LogDebug("EnqueueAsync skipped existing job {JobId} for idempotency key {Key}", existingJob.Id, request.IdempotencyKey);
+            _logger.LogDebug(
+                "Notification enqueue skipped existing job {JobId} for idempotency key {Key}",
+                existingJob.Id,
+                request.IdempotencyKey);
             return existingJob;
         }
 
+        var now = _timeProvider.GetUtcNow();
         var payload = EnrichPayload(request);
         var job = new NotificationJob
         {
@@ -48,22 +100,25 @@ public sealed class NotificationOutbox(SchoolEventsDbContext dbContext, TimeProv
         };
 
         _dbContext.NotificationJobs.Add(job);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_notify({OutboxInsertedSignalChannel}, {job.Id.ToString()})",
-            cancellationToken);
-        _logger.LogInformation("Notification job enqueued {JobId} Type={Type} UserId={UserId} EventId={EventId}", job.Id, job.Type, job.UserId, job.EventId);
+        _logger.LogInformation(
+            "Notification job staged {JobId} Type={Type} UserId={UserId} EventId={EventId}",
+            job.Id,
+            job.Type,
+            job.UserId,
+            job.EventId);
+
         return job;
     }
 
-    public async Task EnqueueManyAsync(
-        IEnumerable<OutboxNotificationRequest> requests,
-        CancellationToken cancellationToken)
+    private async Task PersistAndSignalAsync(IReadOnlyList<NotificationJob> jobs, CancellationToken cancellationToken)
     {
-        foreach (var request in requests)
+        if (jobs.Count == 0)
         {
-            await EnqueueAsync(request, cancellationToken);
+            return;
         }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await SignalInsertedJobsAsync(jobs.Select(job => job.Id), cancellationToken);
     }
 
     private static object EnrichPayload(OutboxNotificationRequest request)
