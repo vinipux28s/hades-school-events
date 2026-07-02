@@ -145,7 +145,18 @@ jobs:
           set -euo pipefail
 
           # 1. Generate an ad-hoc throwaway signing keystore identity
-          keytool -genkey -v -keystore test.keystore -alias hadeskey -keyalg RSA -keysize 2048 -validity 10000 -storepass androidpass -keypass androidpass -dname "CN=Hades, O=HadesDev, C=US"
+          KEYSTORE="${RUNNER_TEMP}/hades-signing.keystore"
+          rm -f "$KEYSTORE"
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE" \
+            -alias hadeskey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass androidpass \
+            -keypass androidpass \
+            -dname "CN=Hades, O=HadesDev, C=US" \
+            -noprompt
 
           # 2. Find the arm64-v8a release APK, align it, then sign it with V2/V3 enabled.
           APK_DIR="school-events-app/client/src-tauri/gen/android/app/build/outputs/apk"
@@ -165,7 +176,7 @@ jobs:
             --v1-signing-enabled false \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --ks test.keystore \
+            --ks "$KEYSTORE" \
             --ks-pass pass:androidpass \
             --key-pass pass:androidpass \
             --out "$SIGNED_APK" \

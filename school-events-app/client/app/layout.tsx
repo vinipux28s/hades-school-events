@@ -17,7 +17,6 @@ export const metadata: Metadata = {
   title: 'Hades - School Events & Notification Center',
   description:
     'Browse and register for school events with FIFO waitlists, automatic promotion, and an async notification queue.',
-  generator: 'v0.app',
   icons: {
     icon: '/favicon.ico',
     apple: '/apple-icon.png',
