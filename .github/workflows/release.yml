@@ -122,6 +122,8 @@ jobs:
 
       - name: Install Rust Stable Toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
 
       - name: Cache Rust Android Target Compilation
         uses: swatinem/rust-cache@v2
@@ -138,7 +140,7 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: https://api.hades.oleksandr-vinichenko.xyz
         run: |
           cd school-events-app/client
-          npm run tauri android build -- --apk --split-per-abi
+          npm run tauri -- android build --apk --split-per-abi --target aarch64 --ci
 
       - name: Ad-Hoc Sign Android APKs for Sideloading
         run: |
@@ -158,7 +160,7 @@ jobs:
             -out "$SIGNING_DIR/key.pk8" \
             -nocrypt
 
-          # 2. Find the arm64-v8a release APK, align it, then sign it with V2/V3 enabled.
+          # 2. Locate the arm64-v8a release APK only (64-bit phones reject legacy 32-bit arm builds).
           APK_ROOT="school-events-app/client/src-tauri/gen/android/app/build/outputs/apk"
           UNSIGNED_APK=""
 
@@ -186,28 +188,28 @@ jobs:
             done
           fi
 
-          if [ -z "$UNSIGNED_APK" ] && [ "${#APK_CANDIDATES[@]}" -gt 0 ]; then
-            for candidate in "${APK_CANDIDATES[@]}"; do
-              case "$candidate" in
-                *release*)
-                  UNSIGNED_APK="$candidate"
-                  break
-                  ;;
-              esac
-            done
-          fi
-
           if [ -z "$UNSIGNED_APK" ]; then
-            echo "No unsigned release APK found under $APK_ROOT"
+            echo "No arm64-v8a unsigned release APK found under $APK_ROOT"
             echo "Discovered APK files:"
             find "$APK_ROOT" -type f -name '*.apk' 2>/dev/null || echo "(none)"
             exit 1
           fi
 
+          case "$UNSIGNED_APK" in
+            *arm64-v8a*|*universal*)
+              ;;
+            *)
+              echo "Refusing to sign non-arm64 APK for release: $UNSIGNED_APK"
+              exit 1
+              ;;
+          esac
+
           echo "Using unsigned APK: $UNSIGNED_APK"
 
-          ALIGNED_APK="${UNSIGNED_APK%.apk}-aligned.apk"
-          SIGNED_APK="${UNSIGNED_APK%.apk}-signed.apk"
+          RELEASE_DIR="${RUNNER_TEMP}/hades-android-release"
+          mkdir -p "$RELEASE_DIR"
+          ALIGNED_APK="${RELEASE_DIR}/app-arm64-v8a-release-aligned.apk"
+          SIGNED_APK="${RELEASE_DIR}/app-arm64-v8a-release-signed.apk"
           ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           BUILD_TOOLS_DIR="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -n 1)"
 
@@ -222,10 +224,11 @@ jobs:
             "$ALIGNED_APK"
 
           echo "Successfully generated signed package: $SIGNED_APK"
+          cp "$SIGNED_APK" "school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/app-arm64-v8a-release-signed.apk"
 
       - name: Upload Android Binaries to Existing Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.create-release.outputs.tag }}
           files: |
-            school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/**/*-signed.apk
+            school-events-app/client/src-tauri/gen/android/app/build/outputs/apk/app-arm64-v8a-release-signed.apk
