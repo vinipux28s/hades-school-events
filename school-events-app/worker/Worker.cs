@@ -303,18 +303,19 @@ public sealed class Worker(
                     includeSourceUser: job.Type == NotificationJobType.EventCancelled,
                     cancellationToken);
             }
+            else if (job.Type == NotificationJobType.CheckInOpened && job.EventId.HasValue)
+            {
+                logger.LogDebug("Job {JobId} is a check-in fan-out; notifying confirmed attendees.", job.Id);
+                await FanOutCheckInOpenedNotificationAsync(dbContext, job, cancellationToken);
+            }
             else if (job.UserId.HasValue)
             {
                 logger.LogDebug("Job {JobId} delivering to user {UserId}", job.Id, job.UserId.Value);
                 await DeliverToUserAsync(dbContext, job, job.UserId.Value, cancellationToken);
             }
-            else if (job.Type != NotificationJobType.CheckInOpened)
-            {
-                logger.LogWarning("Notification job {JobId} has no recipient or fan-out target.", job.Id);
-            }
             else
             {
-                logger.LogDebug("Job {JobId} is a telemetry-only check-in update.", job.Id);
+                logger.LogWarning("Notification job {JobId} has no recipient or fan-out target.", job.Id);
             }
 
             await PublishTelemetryAsync(dbContext, job, cancellationToken);
@@ -605,6 +606,24 @@ public sealed class Worker(
         }
 
         foreach (var recipientId in recipientIds.Distinct())
+        {
+            await DeliverToUserAsync(dbContext, job, recipientId, cancellationToken);
+        }
+    }
+
+    private async Task FanOutCheckInOpenedNotificationAsync(
+        SchoolEventsDbContext dbContext,
+        NotificationJob job,
+        CancellationToken cancellationToken)
+    {
+        var recipientIds = await dbContext.Bookings
+            .AsNoTracking()
+            .Where(booking => booking.EventId == job.EventId && booking.Status == BookingStatus.Confirmed)
+            .Select(booking => booking.UserId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        foreach (var recipientId in recipientIds)
         {
             await DeliverToUserAsync(dbContext, job, recipientId, cancellationToken);
         }
@@ -933,6 +952,7 @@ public sealed class Worker(
             or NotificationJobType.WaitlistPromoted
             or NotificationJobType.RegistrationAttended
             or NotificationJobType.RegistrationDemotedToWaitlist
+            or NotificationJobType.CheckInOpened
             or NotificationJobType.OrganizerRegistrationAlert;
     }
 
