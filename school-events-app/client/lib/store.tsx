@@ -566,9 +566,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     clearAuth()
     setAuth(emptyAuthState)
     setPendingPublishedEvents([])
-    setState((current) => ({ ...current, registrations: [], users: [], notifications: [] }))
-    navigate("/")
-  }, [navigate])
+    setNotificationPreferences(null)
+    setNotificationStatus("idle")
+    setState((current) => ({
+      ...current,
+      registrations: [],
+      users: [],
+      notifications: [],
+      events: [],
+    }))
+
+    if (typeof window !== "undefined") {
+      // Hard navigation guarantees a fresh StoreProvider and no stale JWT in memory.
+      window.location.assign("/login?reason=signed-out")
+    }
+  }, [])
 
   const setLocalPassword = useCallback(
     async (password: string) => {
