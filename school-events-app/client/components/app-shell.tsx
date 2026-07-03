@@ -89,7 +89,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="min-h-screen overscroll-none bg-background pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div className="min-h-screen bg-background pb-[max(1rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto flex min-h-screen w-full max-w-[1680px] flex-col lg:flex-row">
         <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:flex-col lg:border-r lg:bg-card/70 lg:backdrop-blur">
           <div className="px-6 py-6">
