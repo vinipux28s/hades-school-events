@@ -1,6 +1,7 @@
 "use client"
 
 import { Loader2 } from "lucide-react"
+import { isSignedOut } from "@/lib/auth"
 import { StoreProvider, useStore } from "@/lib/store"
 import { AuthScreen } from "@/components/auth-screen"
 import { AppShell } from "@/components/app-shell"
@@ -8,6 +9,7 @@ import { PasswordOnboarding } from "@/components/password-onboarding"
 
 function Gate() {
   const { ready, currentUser, auth, route } = useStore()
+  const signedOut = isSignedOut() || route.includes("reason=signed-out")
 
   if (!ready) {
     return (
@@ -18,7 +20,7 @@ function Gate() {
     )
   }
 
-  if (route.startsWith("/login") || route.startsWith("/signup")) {
+  if (signedOut || route.startsWith("/login") || route.startsWith("/signup")) {
     return <AuthScreen />
   }
 

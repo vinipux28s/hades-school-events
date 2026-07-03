@@ -26,7 +26,7 @@ public sealed class Worker(
     private const string LegacyNotificationJobInsertedChannel = "notification_job_inserted";
     private static readonly TimeSpan RecoverySweepInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ReminderInterval = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan ReminderGraceWindow = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan ReminderLookaheadWindow = TimeSpan.FromHours(24);
     private static readonly TimeSpan OrganizerStatsInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan StaleProcessingWindow = TimeSpan.FromMinutes(10);
     private static readonly JsonSerializerOptions PayloadJsonOptions = new(JsonSerializerDefaults.Web);
@@ -165,7 +165,7 @@ public sealed class Worker(
         await using var scope = scopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<SchoolEventsDbContext>();
         var now = timeProvider.GetUtcNow();
-        var windowEnd = now.AddHours(24);
+        var windowEnd = now.Add(ReminderLookaheadWindow);
 
         var candidates = await dbContext.Bookings
             .AsNoTracking()
@@ -189,69 +189,61 @@ public sealed class Worker(
         {
             var preference = await GetOrCreatePreferenceAsync(dbContext, candidate.UserId, cancellationToken);
             var timeUntilStart = candidate.StartsAtUtc - now;
-            int? matchedReminderHours = null;
 
             foreach (var reminderHours in preference.ReminderHoursBefore.OrderByDescending(hours => hours))
             {
                 var reminderLeadTime = TimeSpan.FromHours(reminderHours);
-                if (timeUntilStart <= reminderLeadTime && timeUntilStart > reminderLeadTime - ReminderGraceWindow)
+
+                // Fire once the event enters the reminder window, even if the worker missed the exact minute.
+                if (timeUntilStart > reminderLeadTime || timeUntilStart <= TimeSpan.Zero)
                 {
-                    matchedReminderHours = reminderHours;
-                    break;
+                    continue;
                 }
-            }
 
-            if (matchedReminderHours is null)
-            {
-                continue;
-            }
+                var idempotencyKey = $"reminder:{candidate.Id}:{reminderHours}";
+                var exists = await dbContext.NotificationJobs.AnyAsync(
+                    job => job.IdempotencyKey == idempotencyKey,
+                    cancellationToken);
 
-            var hoursUntilStart = matchedReminderHours.Value;
-            var idempotencyKey = $"reminder:{candidate.Id}:{hoursUntilStart}";
-            var exists = await dbContext.NotificationJobs.AnyAsync(
-                job => job.IdempotencyKey == idempotencyKey,
-                cancellationToken);
+                if (exists)
+                {
+                    continue;
+                }
 
-            if (exists)
-            {
-                continue;
-            }
-
-            dbContext.NotificationJobs.Add(new NotificationJob
-            {
-                Id = Guid.NewGuid(),
-                Type = NotificationJobType.EventReminder,
-                UserId = candidate.UserId,
-                EventId = candidate.EventId,
-                BookingId = candidate.Id,
-                Subject = $"{candidate.Title} starts in {hoursUntilStart}h",
-                Body = $"Reminder: {candidate.Title} starts at {candidate.StartsAtUtc:yyyy-MM-dd HH:mm} UTC.",
-                IdempotencyKey = idempotencyKey,
-                PayloadJson = JsonSerializer.Serialize(
-                    new
-                    {
-                        type = NotificationJobType.EventReminder.ToString(),
-                        icon = NotificationMetadata.IconFor(NotificationJobType.EventReminder),
-                        eventId = candidate.EventId,
-                        bookingId = candidate.Id,
-                        data = new
+                dbContext.NotificationJobs.Add(new NotificationJob
+                {
+                    Id = Guid.NewGuid(),
+                    Type = NotificationJobType.EventReminder,
+                    UserId = candidate.UserId,
+                    EventId = candidate.EventId,
+                    BookingId = candidate.Id,
+                    Subject = $"{candidate.Title} starts in {reminderHours}h",
+                    Body = $"Reminder: {candidate.Title} starts at {candidate.StartsAtUtc:yyyy-MM-dd HH:mm} UTC.",
+                    IdempotencyKey = idempotencyKey,
+                    PayloadJson = JsonSerializer.Serialize(
+                        new
                         {
-                            eventTitle = candidate.Title,
-                            startsAtUtc = candidate.StartsAtUtc,
-                            candidate.Location,
-                            reminderHoursBefore = hoursUntilStart
-                        }
-                    },
-                    PayloadJsonOptions),
-                ProcessAfterUtc = now,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now
-            });
+                            type = NotificationJobType.EventReminder.ToString(),
+                            icon = NotificationMetadata.IconFor(NotificationJobType.EventReminder),
+                            eventId = candidate.EventId,
+                            bookingId = candidate.Id,
+                            data = new
+                            {
+                                eventTitle = candidate.Title,
+                                startsAtUtc = candidate.StartsAtUtc,
+                                candidate.Location,
+                                reminderHoursBefore = reminderHours
+                            }
+                        },
+                        PayloadJsonOptions),
+                    ProcessAfterUtc = now,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now
+                });
+            }
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-
-        
     }
 
     private async Task<int> ProcessPendingOutboxJobsAsync(CancellationToken cancellationToken)
@@ -1235,7 +1227,7 @@ public sealed class Worker(
         preference = new UserNotificationPreference
         {
             UserId = userId,
-            ReminderHoursBefore = [2, 24],
+            ReminderHoursBefore = [1, 2, 24],
             LastStatsSentAtUtc = timeProvider.GetUtcNow()
         };
         dbContext.UserNotificationPreferences.Add(preference);

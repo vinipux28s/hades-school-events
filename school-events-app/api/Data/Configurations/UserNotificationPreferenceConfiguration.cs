@@ -18,7 +18,7 @@ public sealed class UserNotificationPreferenceConfiguration : IEntityTypeConfigu
 
         builder.Property(preference => preference.ReminderHoursBefore)
             .HasColumnType("integer[]")
-            .HasDefaultValue(new[] { 2, 24 })
+            .HasDefaultValue(new[] { 1, 2, 24 })
             .IsRequired();
 
         builder.Property(preference => preference.OrganizerStatsFrequency)

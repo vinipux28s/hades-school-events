@@ -49,6 +49,7 @@ import {
   decodeJwtExpiresAt,
   decodeJwtUser,
   emptyAuthState,
+  markSignedOut,
   normalizeAuthResponse,
   persistAuth,
   readStoredAuth,
@@ -563,6 +564,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   )
 
   const logout = useCallback(() => {
+    const refreshToken = auth.refreshToken
+
+    markSignedOut()
     clearAuth()
     setAuth(emptyAuthState)
     setPendingPublishedEvents([])
@@ -576,11 +580,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       events: [],
     }))
 
-    if (typeof window !== "undefined") {
-      // Hard navigation guarantees a fresh StoreProvider and no stale JWT in memory.
-      window.location.assign("/login?reason=signed-out")
+    if (refreshToken) {
+      void fetch(`${apiBaseUrl}/api/auth/logout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken }),
+      }).catch(() => {
+        // Best-effort server-side refresh token revocation.
+      })
     }
-  }, [])
+
+    if (typeof window !== "undefined") {
+      window.location.replace(`/login?reason=signed-out&ts=${Date.now()}`)
+    }
+  }, [auth.refreshToken])
 
   const setLocalPassword = useCallback(
     async (password: string) => {
@@ -932,6 +945,42 @@ function useNotificationStream({
       return
     }
 
+    let pollInterval: number | null = null
+    let consecutiveErrors = 0
+    const sseFailureThreshold = isTauriRuntime() ? 1 : 3
+
+    const pollInbox = async () => {
+      try {
+        const notifications = await fetchNotificationInbox(auth, true)
+        setState((current) => ({
+          ...current,
+          notifications: mergeNotifications(current.notifications, notifications),
+        }))
+      } catch (error) {
+        if (isUnauthorizedError(error)) {
+          expireSession()
+        }
+      }
+    }
+
+    const startPolling = () => {
+      if (pollInterval !== null) {
+        return
+      }
+
+      pollInterval = window.setInterval(() => {
+        void pollInbox()
+      }, 45_000)
+      void pollInbox()
+    }
+
+    const stopPolling = () => {
+      if (pollInterval !== null) {
+        window.clearInterval(pollInterval)
+        pollInterval = null
+      }
+    }
+
     const connectedAt = Date.now()
     const streamUrl = buildNotificationStreamUrl(auth.token)
     console.debug("SSE EventSource instantiation", {
@@ -954,6 +1003,8 @@ function useNotificationStream({
       if (event) {
         debugStreamEvent(event)
       }
+      consecutiveErrors = 0
+      stopPolling()
       const latencyMs = Date.now() - connectedAt
       console.debug("SSE connection state", {
         status: "CONNECTED",
@@ -1256,14 +1307,24 @@ function useNotificationStream({
 
     const handleError = (err: Event) => {
       if (streamRef.current !== stream) return
+      consecutiveErrors += 1
       console.debug("SSE error", err)
       console.debug("SSE connection state", {
-        status: "RECONNECTING",
+        status: consecutiveErrors >= sseFailureThreshold ? "OFFLINE" : "RECONNECTING",
         latencyMs: Date.now() - connectedAt,
         user: auth.user?.id,
       })
+
+      if (consecutiveErrors >= sseFailureThreshold) {
+        setNotificationStatus("offline")
+        startPolling()
+        return
+      }
+
       setNotificationStatus("reconnecting")
     }
+
+    stream.onopen = () => markConnected()
 
     stream.addEventListener("connected", markConnected)
     stream.addEventListener("ping", handlePing)
@@ -1277,7 +1338,13 @@ function useNotificationStream({
     stream.addEventListener("event_counters_updated", handleEventCountersUpdated)
     stream.onerror = handleError
 
+    if (isTauriRuntime()) {
+      startPolling()
+    }
+
     return () => {
+      stopPolling()
+      stream.onopen = null
       stream.removeEventListener("connected", markConnected)
       stream.removeEventListener("ping", handlePing)
       stream.removeEventListener("notification_history", handleNotificationHistory)

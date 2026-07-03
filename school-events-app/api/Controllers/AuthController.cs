@@ -49,6 +49,16 @@ public sealed class AuthController(
         return await ExecuteAsync(() => _authService.RefreshAsync(request, cancellationToken));
     }
 
+    [HttpPost("logout")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Logout(
+        [FromBody] RefreshTokenRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _authService.LogoutAsync(request, cancellationToken);
+        return NoContent();
+    }
+
     [Authorize]
     [HttpPost("password")]
     [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]

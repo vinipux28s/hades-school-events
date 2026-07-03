@@ -1,10 +1,36 @@
 import type { AuthResponse, AuthState, AuthUser, IdentityProvider } from "@/lib/types"
 
 export const authStorageKey = "hades.auth"
+export const signedOutStorageKey = "hades.signedOut"
 export const emptyAuthState: AuthState = { token: "", refreshToken: "", expiresAtUtc: "", user: null }
+
+export function isSignedOut() {
+  if (typeof window === "undefined") {
+    return false
+  }
+
+  return window.sessionStorage.getItem(signedOutStorageKey) === "1"
+}
+
+export function markSignedOut() {
+  if (typeof window !== "undefined") {
+    window.sessionStorage.setItem(signedOutStorageKey, "1")
+  }
+}
+
+export function clearSignedOut() {
+  if (typeof window !== "undefined") {
+    window.sessionStorage.removeItem(signedOutStorageKey)
+  }
+}
 
 export function readStoredAuth(): AuthState {
   if (typeof window === "undefined") {
+    return emptyAuthState
+  }
+
+  if (isSignedOut()) {
+    window.localStorage.removeItem(authStorageKey)
     return emptyAuthState
   }
 
@@ -47,6 +73,7 @@ export function readStoredAuth(): AuthState {
 
 export function persistAuth(auth: AuthState) {
   if (typeof window !== "undefined") {
+    clearSignedOut()
     window.localStorage.setItem(authStorageKey, JSON.stringify(auth))
   }
 }

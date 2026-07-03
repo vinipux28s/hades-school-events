@@ -14,7 +14,11 @@ export function formatDateRange(startsAt: string, endsAt: string): string {
       timeFmt,
     )} – ${end.toLocaleTimeString(undefined, timeFmt)}`
   }
-  return `${start.toLocaleDateString(undefined, dateFmt)} – ${end.toLocaleDateString(undefined, dateFmt)}`
+
+  return `${start.toLocaleDateString(undefined, dateFmt)} ${start.toLocaleTimeString(
+    undefined,
+    timeFmt,
+  )} – ${end.toLocaleDateString(undefined, dateFmt)} ${end.toLocaleTimeString(undefined, timeFmt)}`
 }
 
 export function formatDateTime(iso: string): string {

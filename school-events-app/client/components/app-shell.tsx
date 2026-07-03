@@ -33,6 +33,21 @@ import { Dialog, DialogContent } from "@/components/ui/dialog"
 
 type View = "events" | "registrations" | "manage" | "activity" | "profile"
 
+import type { NotificationConnectionState } from "@/lib/types"
+
+function describeNotificationStatus(status: NotificationConnectionState) {
+  switch (status) {
+    case "connected":
+      return "Live"
+    case "reconnecting":
+      return "Syncing"
+    case "offline":
+      return "Polling"
+    default:
+      return "Idle"
+  }
+}
+
 export function AppShell() {
   const { currentUser, logout, state, refreshEvents, route, navigate, notificationStatus } = useStore()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -69,7 +84,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background pb-[max(1rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto flex min-h-screen w-full max-w-[1680px] flex-col lg:flex-row">
         <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:flex-col lg:border-r lg:bg-card/70 lg:backdrop-blur">
           <div className="px-6 py-6">
@@ -130,7 +145,7 @@ export function AppShell() {
                     className="gap-1.5 font-mono text-[0.7rem] uppercase tracking-wide"
                   >
                     <Radio className={notificationStatus === "connected" ? "size-3 text-success" : "size-3 text-warning"} />
-                    {notificationStatus}
+                    {describeNotificationStatus(notificationStatus)}
                   </Badge>
                 </div>
               </>

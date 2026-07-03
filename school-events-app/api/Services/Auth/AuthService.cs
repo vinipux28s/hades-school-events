@@ -184,6 +184,27 @@ public sealed class AuthService(
         return await IssueAuthResponseAsync(refreshToken.User, cancellationToken);
     }
 
+    public async Task LogoutAsync(RefreshTokenRequest request, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken))
+        {
+            return;
+        }
+
+        var tokenHash = HashRefreshToken(request.RefreshToken);
+        var now = _timeProvider.GetUtcNow();
+        var refreshToken = await _dbContext.RefreshTokens
+            .SingleOrDefaultAsync(token => token.TokenHash == tokenHash, cancellationToken);
+
+        if (refreshToken is null || refreshToken.RevokedAtUtc is not null)
+        {
+            return;
+        }
+
+        refreshToken.RevokedAtUtc = now;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<AuthResponse> SetLocalPasswordAsync(
         AuthenticatedUserContext userContext,
         SetLocalPasswordRequest request,

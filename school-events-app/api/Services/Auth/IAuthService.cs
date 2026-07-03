@@ -12,6 +12,8 @@ public interface IAuthService
 
     Task<AuthResponse> RefreshAsync(RefreshTokenRequest request, CancellationToken cancellationToken);
 
+    Task LogoutAsync(RefreshTokenRequest request, CancellationToken cancellationToken);
+
     Task<AuthResponse> CreateAuthResponseForUserAsync(User user, CancellationToken cancellationToken);
 
     Task<AuthResponse> SetLocalPasswordAsync(

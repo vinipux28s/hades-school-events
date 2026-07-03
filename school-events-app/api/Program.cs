@@ -124,9 +124,40 @@ builder.Services.AddSingleton<IConfigureOptions<JwtBearerOptions>, ConfigureJwtB
 builder.Services.AddAuthorization();
 builder.Services.AddCors(options =>
 {
+    var configuredOrigins = builder.Configuration["Authentication:CorsOrigins"]?
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .ToHashSet(StringComparer.OrdinalIgnoreCase)
+        ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    configuredOrigins.Add("https://hades-aibest-2026.vercel.app");
+    configuredOrigins.Add("http://localhost:3000");
+    configuredOrigins.Add("http://127.0.0.1:3000");
+    configuredOrigins.Add("https://tauri.localhost");
+    configuredOrigins.Add("http://tauri.localhost");
+
     options.AddPolicy("AllowAll", policy =>
     {
-        policy.WithOrigins("https://hades-aibest-2026.vercel.app", "http://localhost:3000")
+        policy
+            .SetIsOriginAllowed(origin =>
+            {
+                if (string.IsNullOrWhiteSpace(origin))
+                {
+                    return false;
+                }
+
+                if (configuredOrigins.Contains(origin))
+                {
+                    return true;
+                }
+
+                if (origin.StartsWith("tauri://", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                return Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+                    && uri.Host.EndsWith("tauri.localhost", StringComparison.OrdinalIgnoreCase);
+            })
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();

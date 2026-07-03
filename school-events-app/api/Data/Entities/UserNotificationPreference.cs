@@ -12,7 +12,7 @@ public sealed class UserNotificationPreference
 
     public bool RoleChangeNotifications { get; set; } = true;
 
-    public int[] ReminderHoursBefore { get; set; } = [2, 24];
+    public int[] ReminderHoursBefore { get; set; } = [1, 2, 24];
 
     public OrganizerStatsFrequency OrganizerStatsFrequency { get; set; } = OrganizerStatsFrequency.Instant;
 
