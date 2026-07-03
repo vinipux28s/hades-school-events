@@ -2,7 +2,6 @@
 
 import {
   createContext,
-  startTransition,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
@@ -153,7 +152,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== "undefined" && getCurrentRoute() !== normalizedRoute) {
       window.history.pushState({}, "", normalizedRoute)
     }
-    startTransition(() => setRoute(normalizedRoute || "/"))
+    setRoute(normalizedRoute || "/")
   }, [])
 
   const applyAuthenticatedState = useCallback((nextAuth: AuthState) => {
@@ -493,11 +492,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [auth, expireSession, ready])
 
   useEffect(() => {
-    if (!ready || !auth.user) return
+    if (!ready || !auth.user || !auth.token) return
+    if (route.startsWith("/login") || route.startsWith("/signup") || route.includes("reason=signed-out")) {
+      navigate(resolvePostAuthRoute(auth.user.role))
+      return
+    }
     if (!canAccessRoute(route, auth.user)) {
       navigate(resolveSafeRouteForRole(auth.user.role))
     }
-  }, [auth.user, navigate, ready, route])
+  }, [auth.token, auth.user, navigate, ready, route])
 
   useNotificationStream({
     auth,

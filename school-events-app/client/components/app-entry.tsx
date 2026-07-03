@@ -9,7 +9,9 @@ import { PasswordOnboarding } from "@/components/password-onboarding"
 
 function Gate() {
   const { ready, currentUser, auth, route } = useStore()
-  const signedOut = isSignedOut() || route.includes("reason=signed-out")
+  const isAuthenticated = Boolean(auth.token && currentUser)
+  const signedOut =
+    !isAuthenticated && (isSignedOut() || route.includes("reason=signed-out"))
 
   if (!ready) {
     return (
@@ -20,23 +22,23 @@ function Gate() {
     )
   }
 
-  if (signedOut || route.startsWith("/login") || route.startsWith("/signup")) {
+  if (!isAuthenticated) {
+    if (signedOut || route.startsWith("/login") || route.startsWith("/signup")) {
+      return <AuthScreen />
+    }
+
+    if (route.startsWith("/dashboard/browse")) {
+      return <AppShell />
+    }
+
     return <AuthScreen />
   }
 
-  if (auth.token && currentUser) {
-    if (!auth.user?.linkedProviders.includes("Local")) {
-      return <PasswordOnboarding />
-    }
-
-    return <AppShell />
+  if (!auth.user?.linkedProviders.includes("Local")) {
+    return <PasswordOnboarding />
   }
 
-  if (route.startsWith("/dashboard/browse")) {
-    return <AppShell />
-  }
-
-  return <AuthScreen />
+  return <AppShell />
 }
 
 export function AppEntry() {
