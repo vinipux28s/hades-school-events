@@ -1,9 +1,15 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Camera, CheckCircle2, Loader2, ScanLine, TriangleAlert } from "lucide-react"
 import type { Registration, SchoolEvent } from "@/lib/types"
 import { ApiError } from "@/lib/store"
+import {
+  buildScannerConfig,
+  isMobileScannerPlatform,
+  releaseScannerCamera,
+  resolveScannerCameraConfig,
+} from "@/lib/qr-scanner"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -29,29 +35,91 @@ type QrScannerDialogProps = {
   onScan: (payload: string) => Promise<Registration>
 }
 
+type Html5QrcodeInstance = {
+  start: (
+    cameraIdOrConfig: string | MediaTrackConstraints,
+    configuration: Record<string, unknown>,
+    qrCodeSuccessCallback: (decodedText: string) => void,
+    qrCodeErrorCallback: (errorMessage: string) => void,
+  ) => Promise<void>
+  stop: () => Promise<void>
+  clear: () => void
+  getState?: () => number
+}
+
 const cameraPreferenceKey = "hades.qr-scanner.camera-id"
+const SCANNING_STATE = 2
 
 function pickPreferredCamera(cameras: CameraOption[]) {
   return cameras.find((camera) => /back|rear|environment/i.test(camera.label))?.id ?? cameras[0]?.id ?? null
 }
 
 export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScannerDialogProps) {
+  const isMobileScanner = isMobileScannerPlatform()
   const [scannerState, setScannerState] = useState<ScannerState>("idle")
   const [message, setMessage] = useState("Point the camera at a student's rotating QR ticket.")
   const [availableCameras, setAvailableCameras] = useState<CameraOption[]>([])
-  const [selectedCameraId, setSelectedCameraId] = useState<string | null>(null)
+  const [selectedCameraId, setSelectedCameraId] = useState<string | null>(isMobileScanner ? "environment" : null)
   const [scannerAttempt, setScannerAttempt] = useState(0)
   const processingRef = useRef(false)
   const resetTimerRef = useRef<number | null>(null)
+  const scannerRef = useRef<Html5QrcodeInstance | null>(null)
+  const scannerStartedRef = useRef(false)
   const scannerId = useMemo(() => `qr-scanner-${event.id.replace(/[^a-zA-Z0-9]/g, "")}`, [event.id])
+
+  const teardownScanner = useCallback(async () => {
+    processingRef.current = false
+    if (resetTimerRef.current) {
+      window.clearTimeout(resetTimerRef.current)
+      resetTimerRef.current = null
+    }
+
+    const activeScanner = scannerRef.current
+    scannerRef.current = null
+    scannerStartedRef.current = false
+
+    if (activeScanner) {
+      try {
+        if (activeScanner.getState?.() === SCANNING_STATE) {
+          await activeScanner.stop()
+        }
+      } catch {
+        // Best-effort stop before clearing the viewport.
+      }
+
+      try {
+        activeScanner.clear()
+      } catch {
+        // Best-effort clear before releasing tracks.
+      }
+    }
+
+    releaseScannerCamera(scannerId)
+  }, [scannerId])
+
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen) {
+        void teardownScanner()
+      }
+      onOpenChange(nextOpen)
+    },
+    [onOpenChange, teardownScanner],
+  )
 
   useEffect(() => {
     if (!open) {
       setAvailableCameras([])
-      setSelectedCameraId(null)
+      setSelectedCameraId(isMobileScanner ? "environment" : null)
       setScannerAttempt(0)
       setScannerState("idle")
       setMessage("Point the camera at a student's rotating QR ticket.")
+      void teardownScanner()
+      return
+    }
+
+    if (isMobileScanner) {
+      setSelectedCameraId("environment")
       return
     }
 
@@ -87,29 +155,18 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
     return () => {
       disposed = true
     }
-  }, [open, event.id])
+  }, [isMobileScanner, open, event.id, teardownScanner])
 
   useEffect(() => {
     if (!open) {
       return
     }
 
-    let disposed = false
-    let scanner: { start: Function; stop: Function; clear: Function } | null = null
-    let scannerStarted = false
-
-    const releaseCameraTracks = () => {
-      const container = document.getElementById(scannerId)
-      const video = container?.querySelector("video")
-      const stream = video?.srcObject
-      if (stream instanceof MediaStream) {
-        stream.getTracks().forEach((track) => track.stop())
-      }
-
-      if (video) {
-        video.srcObject = null
-      }
+    if (!isMobileScanner && selectedCameraId === null) {
+      return
     }
+
+    let disposed = false
 
     const resetProcessing = () => {
       if (resetTimerRef.current) {
@@ -124,6 +181,9 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
     }
 
     const startScanner = async () => {
+      await teardownScanner()
+      if (disposed) return
+
       setScannerState("starting")
       setMessage("Starting camera...")
 
@@ -131,15 +191,13 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
         const { Html5Qrcode } = await import("html5-qrcode")
         if (disposed) return
 
-        scanner = new Html5Qrcode(scannerId)
-        const cameraConfig = selectedCameraId ?? { facingMode: "environment" }
+        releaseScannerCamera(scannerId)
+        const scanner = new Html5Qrcode(scannerId) as Html5QrcodeInstance
+        scannerRef.current = scanner
 
         await scanner.start(
-          cameraConfig,
-          {
-            fps: 10,
-            qrbox: { width: 240, height: 240 },
-          },
+          resolveScannerCameraConfig(selectedCameraId),
+          buildScannerConfig(isMobileScanner),
           async (decodedText: string) => {
             if (processingRef.current) return
 
@@ -163,13 +221,16 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
           },
           () => undefined,
         )
-        scannerStarted = true
+        scannerStartedRef.current = true
 
         if (disposed) return
         setScannerState("scanning")
         setMessage("Point the camera at a student's rotating QR ticket.")
       } catch (error) {
         if (disposed) return
+        scannerStartedRef.current = false
+        scannerRef.current = null
+        releaseScannerCamera(scannerId)
         setScannerState("error")
         setMessage(
           error instanceof Error && error.message
@@ -183,36 +244,9 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
 
     return () => {
       disposed = true
-      processingRef.current = false
-      if (resetTimerRef.current) {
-        window.clearTimeout(resetTimerRef.current)
-        resetTimerRef.current = null
-      }
-
-      const activeScanner = scanner
-      scanner = null
-      if (!activeScanner) return
-
-      const clearScanner = () => {
-        try {
-          activeScanner.clear()
-        } catch {
-          return
-        }
-      }
-
-      if (!scannerStarted) {
-        releaseCameraTracks()
-        clearScanner()
-        return
-      }
-
-      void activeScanner.stop().catch(() => undefined).finally(() => {
-        releaseCameraTracks()
-        clearScanner()
-      })
+      void teardownScanner()
     }
-  }, [event.id, onScan, open, scannerAttempt, scannerId, selectedCameraId])
+  }, [event.id, isMobileScanner, onScan, open, scannerAttempt, scannerId, selectedCameraId, teardownScanner])
 
   const handleCameraChange = (cameraId: string) => {
     window.localStorage.setItem(cameraPreferenceKey, cameraId)
@@ -225,7 +259,7 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl gap-4 p-0 sm:max-w-2xl">
         <div className="p-5">
           <DialogHeader>
@@ -243,7 +277,7 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
                 scannerState === "error" && "border-destructive shadow-[0_0_0_1px_rgba(239,68,68,0.35)]",
               )}
             >
-              <div id={scannerId} className="aspect-square w-full overflow-hidden rounded-xl bg-black" />
+              <div id={scannerId} className="qr-scanner-viewport rounded-xl bg-black" />
             </div>
 
             <div className="flex flex-col gap-3 rounded-2xl border bg-card/70 p-4">
@@ -272,7 +306,7 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
                 </p>
               </div>
 
-              {availableCameras.length > 0 ? (
+              {!isMobileScanner && availableCameras.length > 0 ? (
                 <div className="space-y-1.5">
                   <p className="text-xs font-medium text-muted-foreground">Camera source</p>
                   <Select value={selectedCameraId ?? undefined} onValueChange={handleCameraChange}>
