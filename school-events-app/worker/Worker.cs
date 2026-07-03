@@ -190,17 +190,18 @@ public sealed class Worker(
             var preference = await GetOrCreatePreferenceAsync(dbContext, candidate.UserId, cancellationToken);
             var timeUntilStart = candidate.StartsAtUtc - now;
 
-            foreach (var reminderHours in preference.ReminderHoursBefore.OrderByDescending(hours => hours))
+            // Send only the tightest matching reminder tier (e.g. 2h, not 24h + 2h together).
+            var reminderHours = preference.ReminderHoursBefore
+                .Where(hours => timeUntilStart <= TimeSpan.FromHours(hours) && timeUntilStart > TimeSpan.Zero)
+                .OrderBy(hours => hours)
+                .FirstOrDefault();
+
+            if (reminderHours == 0)
             {
-                var reminderLeadTime = TimeSpan.FromHours(reminderHours);
+                continue;
+            }
 
-                // Fire once the event enters the reminder window, even if the worker missed the exact minute.
-                if (timeUntilStart > reminderLeadTime || timeUntilStart <= TimeSpan.Zero)
-                {
-                    continue;
-                }
-
-                var idempotencyKey = $"reminder:{candidate.Id}:{reminderHours}";
+            var idempotencyKey = $"reminder:{candidate.Id}:{reminderHours}";
                 var exists = await dbContext.NotificationJobs.AnyAsync(
                     job => job.IdempotencyKey == idempotencyKey,
                     cancellationToken);
@@ -240,7 +241,6 @@ public sealed class Worker(
                     CreatedAtUtc = now,
                     UpdatedAtUtc = now
                 });
-            }
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);

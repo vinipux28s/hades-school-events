@@ -83,8 +83,13 @@ export function AppShell() {
     navigate(nextRoute)
   }
 
+  const handleLogout = () => {
+    setMobileNavOpen(false)
+    logout()
+  }
+
   return (
-    <div className="min-h-screen bg-background pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div className="min-h-screen overscroll-none bg-background pb-[max(1rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto flex min-h-screen w-full max-w-[1680px] flex-col lg:flex-row">
         <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:flex-col lg:border-r lg:bg-card/70 lg:backdrop-blur">
           <div className="px-6 py-6">
@@ -156,7 +161,7 @@ export function AppShell() {
                 Refresh
               </Button>
               {currentUser ? (
-                <Button variant="outline" size="sm" className="flex-1" onClick={logout}>
+                <Button variant="outline" size="sm" className="flex-1" onClick={handleLogout}>
                   <LogOut data-icon="inline-start" />
                   Sign out
                 </Button>
@@ -255,7 +260,7 @@ export function AppShell() {
       <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <DialogContent
           showCloseButton={false}
-          className="left-0 top-0 h-screen w-[min(22rem,88vw)] max-w-none translate-x-0 translate-y-0 rounded-none border-r border-border bg-card p-0 data-open:slide-in-from-left-2 data-closed:slide-out-to-left-2 lg:hidden"
+          className="left-0 top-0 h-[100dvh] w-[min(22rem,88vw)] max-w-none translate-x-0 translate-y-0 rounded-none border-r border-border bg-card p-0 pt-[env(safe-area-inset-top)] data-open:slide-in-from-left-2 data-closed:slide-out-to-left-2 lg:hidden"
         >
           <div className="flex h-full flex-col">
             <div className="flex items-center justify-between border-b px-5 py-4">
@@ -298,7 +303,7 @@ export function AppShell() {
               })}
             </div>
 
-            <div className="mt-auto border-t px-5 py-4">
+            <div className="mt-auto border-t px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               {currentUser ? (
                 <div className="space-y-4">
                   <div className="min-w-0">
@@ -311,7 +316,7 @@ export function AppShell() {
                       {currentUser.role}
                     </Badge>
                   </div>
-                  <Button variant="outline" className="w-full" onClick={logout}>
+                  <Button variant="outline" className="w-full" onClick={handleLogout}>
                     <LogOut data-icon="inline-start" />
                     Sign out
                   </Button>

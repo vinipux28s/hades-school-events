@@ -5,9 +5,22 @@ import { Camera, CheckCircle2, Loader2, ScanLine, TriangleAlert } from "lucide-r
 import type { Registration, SchoolEvent } from "@/lib/types"
 import { ApiError } from "@/lib/store"
 import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 
 type ScannerState = "idle" | "starting" | "scanning" | "success" | "error"
+
+type CameraOption = {
+  id: string
+  label: string
+}
 
 type QrScannerDialogProps = {
   open: boolean
@@ -16,17 +29,68 @@ type QrScannerDialogProps = {
   onScan: (payload: string) => Promise<Registration>
 }
 
+const cameraPreferenceKey = "hades.qr-scanner.camera-id"
+
+function pickPreferredCamera(cameras: CameraOption[]) {
+  return cameras.find((camera) => /back|rear|environment/i.test(camera.label))?.id ?? cameras[0]?.id ?? null
+}
+
 export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScannerDialogProps) {
   const [scannerState, setScannerState] = useState<ScannerState>("idle")
   const [message, setMessage] = useState("Point the camera at a student's rotating QR ticket.")
+  const [availableCameras, setAvailableCameras] = useState<CameraOption[]>([])
+  const [selectedCameraId, setSelectedCameraId] = useState<string | null>(null)
+  const [scannerAttempt, setScannerAttempt] = useState(0)
   const processingRef = useRef(false)
   const resetTimerRef = useRef<number | null>(null)
   const scannerId = useMemo(() => `qr-scanner-${event.id.replace(/[^a-zA-Z0-9]/g, "")}`, [event.id])
 
   useEffect(() => {
     if (!open) {
+      setAvailableCameras([])
+      setSelectedCameraId(null)
+      setScannerAttempt(0)
       setScannerState("idle")
       setMessage("Point the camera at a student's rotating QR ticket.")
+      return
+    }
+
+    let disposed = false
+
+    const loadCameras = async () => {
+      try {
+        const { Html5Qrcode } = await import("html5-qrcode")
+        const cameras = await Html5Qrcode.getCameras().catch(() => [])
+        if (disposed) return
+
+        const options = cameras.map((camera) => ({
+          id: camera.id,
+          label: camera.label?.trim() || `Camera ${camera.id.slice(0, 8)}`,
+        }))
+        setAvailableCameras(options)
+
+        const storedCameraId = window.localStorage.getItem(cameraPreferenceKey)
+        const preferredCameraId =
+          options.find((camera) => camera.id === storedCameraId)?.id ??
+          pickPreferredCamera(options)
+
+        setSelectedCameraId(preferredCameraId)
+      } catch {
+        if (!disposed) {
+          setSelectedCameraId(null)
+        }
+      }
+    }
+
+    void loadCameras()
+
+    return () => {
+      disposed = true
+    }
+  }, [open, event.id])
+
+  useEffect(() => {
+    if (!open) {
       return
     }
 
@@ -61,18 +125,17 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
 
     const startScanner = async () => {
       setScannerState("starting")
+      setMessage("Starting camera...")
 
       try {
         const { Html5Qrcode } = await import("html5-qrcode")
         if (disposed) return
 
         scanner = new Html5Qrcode(scannerId)
-        const cameras = await Html5Qrcode.getCameras().catch(() => [])
-        if (disposed) return
+        const cameraConfig = selectedCameraId ?? { facingMode: "environment" }
 
-        const preferredCamera = cameras.find((camera) => /back|rear|environment/i.test(camera.label))?.id ?? cameras[0]?.id
         await scanner.start(
-          preferredCamera ?? { facingMode: "environment" },
+          cameraConfig,
           {
             fps: 10,
             qrbox: { width: 240, height: 240 },
@@ -104,10 +167,15 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
 
         if (disposed) return
         setScannerState("scanning")
+        setMessage("Point the camera at a student's rotating QR ticket.")
       } catch (error) {
         if (disposed) return
         setScannerState("error")
-        setMessage(error instanceof Error ? error.message : "Unable to access the camera.")
+        setMessage(
+          error instanceof Error && error.message
+            ? error.message
+            : "Unable to access the camera. Grant permission or choose another camera.",
+        )
       }
     }
 
@@ -144,7 +212,17 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
         clearScanner()
       })
     }
-  }, [event.id, onScan, open, scannerId])
+  }, [event.id, onScan, open, scannerAttempt, scannerId, selectedCameraId])
+
+  const handleCameraChange = (cameraId: string) => {
+    window.localStorage.setItem(cameraPreferenceKey, cameraId)
+    setSelectedCameraId(cameraId)
+  }
+
+  const handleRetryCamera = () => {
+    setScannerAttempt((attempt) => attempt + 1)
+    setMessage("Retrying camera access...")
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -194,7 +272,31 @@ export function QrScannerDialog({ open, onOpenChange, event, onScan }: QrScanner
                 </p>
               </div>
 
+              {availableCameras.length > 0 ? (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">Camera source</p>
+                  <Select value={selectedCameraId ?? undefined} onValueChange={handleCameraChange}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select a camera" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableCameras.map((camera) => (
+                        <SelectItem key={camera.id} value={camera.id}>
+                          {camera.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+
               <p className="text-sm text-muted-foreground">{message}</p>
+
+              {scannerState === "error" ? (
+                <Button variant="outline" size="sm" className="w-full" onClick={handleRetryCamera}>
+                  Retry camera access
+                </Button>
+              ) : null}
 
               <div className="rounded-xl border bg-background/70 p-3 text-xs text-muted-foreground">
                 The event check-in gate must stay open. Each ticket rotates every 30 seconds, and expired payloads are rejected by the API.

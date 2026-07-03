@@ -590,10 +590,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       })
     }
 
-    if (typeof window !== "undefined") {
-      window.location.replace(`/login?reason=signed-out&ts=${Date.now()}`)
-    }
-  }, [auth.refreshToken])
+    navigate(`/login/?reason=signed-out&ts=${Date.now()}`)
+  }, [auth.refreshToken, navigate])
 
   const setLocalPassword = useCallback(
     async (password: string) => {
