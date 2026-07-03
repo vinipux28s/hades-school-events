@@ -22,6 +22,7 @@ export function AuthScreen() {
   const authReason = new URLSearchParams(route.split("?")[1] ?? "").get("reason")
   const sessionExpired = authReason === "session-expired"
   const roleUpdated = authReason === "role-updated"
+  const signedOut = authReason === "signed-out"
 
   useEffect(() => {
     if (route.startsWith("/login") || route.startsWith("/signup")) {
@@ -101,6 +102,11 @@ export function AuthScreen() {
           {sessionExpired && (
             <div className="mb-4 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
               Your session expired. Sign in again to continue.
+            </div>
+          )}
+          {signedOut && (
+            <div className="mb-4 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-foreground">
+              You have been signed out.
             </div>
           )}
           <Tabs defaultValue={defaultTab}>

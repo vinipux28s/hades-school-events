@@ -15,7 +15,10 @@ export function buildOAuthLoginUrl(provider: string, targetPlatform: OAuthPlatfo
 
 export async function launchOAuthLogin(provider: string) {
   const loginUrl = buildOAuthLoginUrl(provider)
-  if (platform === "desktop" && isTauriRuntime()) {
+
+  // Google blocks OAuth inside embedded WebViews (disallowed_useragent).
+  // On every Tauri target (desktop, Android, iOS), hand off to the system browser.
+  if (isTauriRuntime()) {
     const { openUrl } = await import("@tauri-apps/plugin-opener")
     await openUrl(loginUrl)
     return

@@ -22,7 +22,7 @@ function Gate() {
     return <AuthScreen />
   }
 
-  if (currentUser && auth.token) {
+  if (auth.token && currentUser) {
     if (!auth.user?.linkedProviders.includes("Local")) {
       return <PasswordOnboarding />
     }
