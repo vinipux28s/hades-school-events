@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Register - Hades School Events</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body class="auth-page">
+<main class="auth-panel">
+    <p class="eyebrow">Create account</p>
+    <h1>Register</h1>
+    <div th:if="${error}" class="flash error" th:text="${error}"></div>
+    <form method="post" action="/register" class="form-grid">
+        <label>Display name
+            <input name="displayName" th:value="${displayName}" autocomplete="name" required maxlength="120">
+        </label>
+        <label>Email
+            <input type="email" name="email" th:value="${email}" autocomplete="email" required maxlength="180">
+        </label>
+        <label>Password
+            <input type="password" name="password" autocomplete="new-password" required minlength="6">
+        </label>
+        <label>Confirm password
+            <input type="password" name="confirmPassword" autocomplete="new-password" required minlength="6">
+        </label>
+        <button type="submit">Register</button>
+    </form>
+    <p class="auth-link">Already registered? <a href="/login">Log in</a></p>
+</main>
+</body>
+</html>

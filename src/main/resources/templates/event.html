@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${view.event.title + ' - Hades'}">Event - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body>
+<header class="topbar">
+    <div>
+        <a class="back-link" th:href="@{/}">Back to events</a>
+        <h1 th:text="${view.event.title}">Event</h1>
+    </div>
+    <form method="post" action="/logout" class="account-bar">
+        <span th:text="${currentUser.displayName + ' - ' + currentUser.role}">User</span>
+        <button class="secondary" type="submit">Log out</button>
+    </form>
+</header>
+
+<main class="layout">
+    <section class="panel wide">
+        <div th:if="${message}" class="flash success" th:text="${message}"></div>
+        <div th:if="${error}" class="flash error" th:text="${error}"></div>
+
+        <div class="event-detail">
+            <span class="badge" th:classappend="${view.event.status.name().toLowerCase()}" th:text="${view.event.status}">PUBLISHED</span>
+            <p class="eyebrow" th:text="${view.event.category + ' by ' + view.organizer.displayName}">Category</p>
+            <p th:text="${view.event.description}">Description</p>
+            <dl>
+                <div>
+                    <dt>Starts</dt>
+                    <dd th:text="${#temporals.format(view.event.startsAt, 'MMM d, yyyy HH:mm')}">Date</dd>
+                </div>
+                <div>
+                    <dt>Ends</dt>
+                    <dd th:text="${#temporals.format(view.event.endsAt, 'MMM d, yyyy HH:mm')}">Date</dd>
+                </div>
+                <div>
+                    <dt>Location</dt>
+                    <dd th:text="${view.event.location}">Location</dd>
+                </div>
+                <div>
+                    <dt>Capacity</dt>
+                    <dd th:text="${view.confirmedCount + '/' + view.event.capacity + ' confirmed, ' + view.waitlistCount + ' waitlisted'}">0</dd>
+                </div>
+            </dl>
+        </div>
+
+        <div class="actions">
+            <form method="post" th:action="@{/events/{id}/registrations(id=${view.event.id})}">
+                <button type="submit" th:disabled="${view.event.status.name() != 'PUBLISHED'}">Register</button>
+            </form>
+            <form method="post" th:action="@{/events/{id}/publish(id=${view.event.id})}" th:if="${canManageEvents}">
+                <button class="secondary" type="submit" th:disabled="${view.event.status.name() != 'DRAFT'}">Publish</button>
+            </form>
+            <form method="post" th:action="@{/events/{id}/cancel(id=${view.event.id})}" th:if="${canManageEvents}">
+                <button class="danger" type="submit" th:disabled="${view.event.status.name() == 'CANCELLED'}">Cancel Event</button>
+            </form>
+        </div>
+    </section>
+
+    <aside class="stack">
+        <section class="panel">
+            <p class="eyebrow">Roster</p>
+            <h2>Registrations</h2>
+            <div class="empty" th:if="${registrations.isEmpty()}">No registrations yet.</div>
+            <article class="list-row" th:each="item : ${registrations}">
+                <strong th:text="${users.?[id == #vars.item.registration.userId][0].displayName}">Student</strong>
+                <span>
+                    <span th:text="${item.registration.status}">Status</span>
+                    <span th:if="${item.waitlistPosition != null}" th:text="${' #' + item.waitlistPosition}"></span>
+                </span>
+                <form method="post" th:action="@{/registrations/{id}/cancel(id=${item.registration.id})}">
+                    <input type="hidden" name="eventId" th:value="${view.event.id}">
+                    <button class="link-button" type="submit"
+                            th:disabled="${item.registration.status.name() == 'CANCELLED' || item.registration.status.name() == 'ATTENDED'}">
+                        Cancel
+                    </button>
+                </form>
+            </article>
+        </section>
+    </aside>
+</main>
+</body>
+</html>

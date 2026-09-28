@@ -1,0 +1,78 @@
+package com.hades.events.controllers;
+
+import com.hades.events.models.AppUser;
+import com.hades.events.models.EventForm;
+import com.hades.events.services.EventService;
+import com.hades.events.services.NotificationService;
+import com.hades.events.services.RegistrationService;
+import com.hades.events.services.UserService;
+import jakarta.servlet.http.HttpSession;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+
+@Controller
+public class HomeController {
+    private final UserService userService;
+    private final EventService eventService;
+    private final RegistrationService registrationService;
+    private final NotificationService notificationService;
+    private final CurrentUser currentUser;
+
+    public HomeController(
+            UserService userService,
+            EventService eventService,
+            RegistrationService registrationService,
+            NotificationService notificationService,
+            CurrentUser currentUser) {
+        this.userService = userService;
+        this.eventService = eventService;
+        this.registrationService = registrationService;
+        this.notificationService = notificationService;
+        this.currentUser = currentUser;
+    }
+
+    @GetMapping("/")
+    public String index(HttpSession session, Model model) {
+        AppUser user = currentUser.get(session).orElse(null);
+        if (user == null) {
+            return "redirect:/login";
+        }
+        addSharedModel(model, user);
+        model.addAttribute("eventViews", eventService.listViews());
+        model.addAttribute("registrations", registrationService.forUserView(user.getId()));
+        model.addAttribute("notifications", notificationService.forUser(user.getId()));
+        return "index";
+    }
+
+    @GetMapping("/events/{id}")
+    public String eventDetails(
+            @PathVariable UUID id,
+            HttpSession session,
+            Model model) {
+        AppUser user = currentUser.get(session).orElse(null);
+        if (user == null) {
+            return "redirect:/login";
+        }
+        addSharedModel(model, user);
+        model.addAttribute("view", eventService.view(id));
+        model.addAttribute("registrations", registrationService.forEventView(id));
+        return "event";
+    }
+
+    private void addSharedModel(Model model, AppUser currentUser) {
+        List<AppUser> managers = userService.eventManagers();
+        EventForm form = new EventForm();
+        form.setOrganizerId(currentUser.getId());
+        model.addAttribute("users", userService.allUsers());
+        model.addAttribute("students", userService.students());
+        model.addAttribute("managers", managers);
+        model.addAttribute("currentUser", currentUser);
+        model.addAttribute("canManageEvents", currentUser.getRole().name().equals("ORGANIZER")
+                || currentUser.getRole().name().equals("SUPER_ADMIN"));
+        model.addAttribute("eventForm", form);
+    }
+}

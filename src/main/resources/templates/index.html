@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hades School Events</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body>
+<header class="topbar">
+    <div>
+        <p class="eyebrow">Spring Boot MVC prototype</p>
+        <h1>Hades School Events</h1>
+    </div>
+    <form method="post" action="/logout" class="account-bar">
+        <span th:text="${currentUser.displayName + ' - ' + currentUser.role}">User</span>
+        <button class="secondary" type="submit">Log out</button>
+    </form>
+</header>
+
+<main class="layout">
+    <section class="panel wide">
+        <div class="section-title">
+            <div>
+                <p class="eyebrow">Browse</p>
+                <h2>Events</h2>
+            </div>
+            <span class="pill" th:text="${eventViews.size() + ' total'}">0 total</span>
+        </div>
+
+        <div th:if="${message}" class="flash success" th:text="${message}"></div>
+        <div th:if="${error}" class="flash error" th:text="${error}"></div>
+
+        <div class="event-grid">
+            <article class="event-card" th:each="view : ${eventViews}">
+                <div class="event-card-header">
+                    <span class="badge" th:classappend="${view.event.status.name().toLowerCase()}" th:text="${view.event.status}">PUBLISHED</span>
+                    <span th:text="${view.event.category}">Category</span>
+                </div>
+                <h3 th:text="${view.event.title}">Event title</h3>
+                <p th:text="${view.event.description}">Description</p>
+                <dl>
+                    <div>
+                        <dt>When</dt>
+                        <dd th:text="${#temporals.format(view.event.startsAt, 'MMM d, HH:mm')}">Date</dd>
+                    </div>
+                    <div>
+                        <dt>Location</dt>
+                        <dd th:text="${view.event.location}">Room</dd>
+                    </div>
+                    <div>
+                        <dt>Seats</dt>
+                        <dd th:text="${view.confirmedCount + '/' + view.event.capacity + ' confirmed'}">0/0</dd>
+                    </div>
+                    <div>
+                        <dt>Waitlist</dt>
+                        <dd th:text="${view.waitlistCount}">0</dd>
+                    </div>
+                </dl>
+                <a class="button secondary" th:href="@{/events/{id}(id=${view.event.id})}">Open</a>
+            </article>
+        </div>
+    </section>
+
+    <aside class="stack">
+        <section class="panel" th:if="${canManageEvents}">
+            <p class="eyebrow">Organizer</p>
+            <h2>Create Event</h2>
+            <form method="post" th:action="@{/events}" th:object="${eventForm}" class="form-grid">
+                <input type="hidden" th:field="*{organizerId}">
+                <label>Title
+                    <input th:field="*{title}" required maxlength="80">
+                </label>
+                <label>Description
+                    <textarea th:field="*{description}" rows="3" required></textarea>
+                </label>
+                <label>Category
+                    <input th:field="*{category}" required>
+                </label>
+                <label>Location
+                    <input th:field="*{location}" required>
+                </label>
+                <label>Capacity
+                    <input type="number" th:field="*{capacity}" min="1" required>
+                </label>
+                <label>Starts
+                    <input type="datetime-local" name="startsAt" th:value="${#temporals.format(eventForm.startsAt, 'yyyy-MM-dd''T''HH:mm')}" required>
+                </label>
+                <label>Ends
+                    <input type="datetime-local" name="endsAt" th:value="${#temporals.format(eventForm.endsAt, 'yyyy-MM-dd''T''HH:mm')}" required>
+                </label>
+                <label class="checkline">
+                    <input type="checkbox" th:field="*{published}">
+                    Publish immediately
+                </label>
+                <button type="submit">Create</button>
+            </form>
+        </section>
+
+        <section class="panel">
+            <p class="eyebrow">Student</p>
+            <h2>My Registrations</h2>
+            <div class="empty" th:if="${registrations.isEmpty()}">No registrations yet.</div>
+            <article class="list-row" th:each="item : ${registrations}">
+                <strong th:text="${item.event.title}">Event</strong>
+                <span>
+                    <span th:text="${item.registration.status}">Status</span>
+                    <span th:if="${item.waitlistPosition != null}" th:text="${' #' + item.waitlistPosition}"></span>
+                </span>
+            </article>
+        </section>
+
+        <section class="panel">
+            <p class="eyebrow">Inbox</p>
+            <h2>Notifications</h2>
+            <div class="empty" th:if="${notifications.isEmpty()}">No messages.</div>
+            <article class="list-row" th:each="notification : ${notifications}">
+                <strong th:text="${notification.title}">Notification</strong>
+                <span th:text="${notification.body}">Body</span>
+            </article>
+        </section>
+    </aside>
+</main>
+</body>
+</html>

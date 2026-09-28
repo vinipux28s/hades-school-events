@@ -188,10 +188,22 @@
     padding-left: env(safe-area-inset-left);
   }
 
+  .app-scroll-root {
+    min-height: 100%;
+  }
+
   @media (hover: hover) and (pointer: fine) {
     html,
     body {
-      overscroll-behavior-y: none;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .app-scroll-root {
+      height: 100%;
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
     }
   }
 }

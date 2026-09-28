@@ -43,7 +43,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} bg-background`}
     >
       <body className="font-sans antialiased">
-        {children}
+        <div className="app-scroll-root min-h-dvh">{children}</div>
         <Toaster position="top-right" />
         {shouldEnableAnalytics && <Analytics />}
       </body>
