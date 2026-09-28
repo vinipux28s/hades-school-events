@@ -2,11 +2,14 @@ package com.hades.events.controllers;
 
 import com.hades.events.models.AppUser;
 import com.hades.events.models.EventForm;
+import com.hades.events.models.SchoolEvent;
 import com.hades.events.services.EventService;
 import com.hades.events.services.NotificationService;
 import com.hades.events.services.RegistrationService;
 import com.hades.events.services.UserService;
 import jakarta.servlet.http.HttpSession;
+
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Controller;

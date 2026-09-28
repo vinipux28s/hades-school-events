@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ordered users</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+</head>
+<body>
+<form th:action="@{/filter}" th:object="${eventForm}" method="get">
+    <input type="datetime-local" name="startRange" class="datetime-picker" placeholder="Select Start Date & Time">
+    <input type="datetime-local" name="endRange" class="datetime-picker" placeholder="Select End Date & Time">
+    <button type="submit">Filter</button>
+</form>
+
+<table>
+    <tr>
+        <th>EventId</th>
+        <th>Event Title</th>
+        <th>Starts at</th>
+        <th>Ends at</th>
+    </tr>
+    <tr th:each="event : ${events}">
+        <td th:text="${event.id}">00000000-0000-0000-0000-000000000000</td>
+        <td th:text="${event.title}">Title</td>
+        <td th:text="${#temporals.format(event.startsAt, 'yyyy-MM-dd HH:mm:ss')}">2026-09-28 09:00:00</td>
+        <td th:text="${#temporals.format(event.endsAt, 'yyyy-MM-dd HH:mm:ss')}">2026-09-28 09:00:00</td>
+    </tr>
+</table>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script>
+    // Initialize all inputs with the 'datetime-picker' class
+    flatpickr(".datetime-picker", {
+        enableTime: true,
+        time_24hr: true,
+        dateFormat: "Y-m-d\\TH:i",
+        altInput: true,
+        altFormat: "F j, Y at H:i" // The pretty format shown to the user
+    });
+</script>
+</body>
+</html>

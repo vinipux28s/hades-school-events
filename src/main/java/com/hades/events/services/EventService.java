@@ -8,7 +8,10 @@ import com.hades.events.models.RegistrationStatus;
 import com.hades.events.models.SchoolEvent;
 import com.hades.events.repositories.EventRepository;
 import com.hades.events.repositories.RegistrationRepository;
+
+import java.security.Timestamp;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -67,6 +70,10 @@ public class EventService {
                 .toList();
     }
 
+    public List<SchoolEvent> getAll() {
+        return eventRepository.findAll();
+    }
+
     public EventView view(UUID id) {
         return toView(get(id));
     }
@@ -104,6 +111,10 @@ public class EventService {
                             "The organizer cancelled this event."));
         }
         return event;
+    }
+
+    public List<SchoolEvent> filter(LocalDateTime rangeStart, LocalDateTime rangeEnd) {
+        return eventRepository.filter(rangeStart, rangeEnd);
     }
 
     private EventView toView(SchoolEvent event) {

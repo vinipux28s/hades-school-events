@@ -3,6 +3,7 @@ package com.hades.events.repositories;
 import com.hades.events.models.SchoolEvent;
 import com.hades.events.models.EventStatus;
 import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -85,5 +86,9 @@ public class EventRepository {
 
     public List<SchoolEvent> findAll() {
         return jdbc.query("SELECT * FROM school_events ORDER BY starts_at, title", ROW_MAPPER);
+    }
+
+    public List<SchoolEvent> filter(LocalDateTime rangeStart, LocalDateTime rangeEnd) {
+        return jdbc.query("SELECT * FROM school_events WHERE starts_at > ? AND ends_at < ? ORDER BY starts_at, title", ROW_MAPPER, rangeStart, rangeEnd);
     }
 }
