@@ -14,6 +14,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import java.time.LocalDate;
+import java.time.YearMonth;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:auth-flow;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
@@ -62,5 +64,24 @@ class AuthFlowTests {
                 .andExpect(content().string(containsString("Alex Student")))
                 .andExpect(content().string(containsString("Registration time")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("${user."))));
+    }
+
+    @Test
+    void reportsPageRendersMonthlyEventCountsAndCollectedMoney() throws Exception {
+        MvcResult result = mockMvc.perform(post("/login")
+                        .param("email", "alex@student.local")
+                        .param("password", "password"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+
+        String eventMonth = YearMonth.from(LocalDate.now().plusDays(5)).toString();
+
+        mockMvc.perform(get("/reports")
+                        .param("month", eventMonth)
+                        .param("months", "1")
+                        .session((MockHttpSession) result.getRequest().getSession()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Robotics Open Lab")))
+                .andExpect(content().string(containsString("20.00 BGN")));
     }
 }

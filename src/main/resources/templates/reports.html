@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="bg" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Отчети - Hades School Events</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body>
+<header class="topbar">
+    <div>
+        <a class="back-link" th:href="@{/}">Назад към събитията</a>
+        <h1>Отчети</h1>
+    </div>
+</header>
+
+<main class="layout single">
+    <section class="panel wide">
+        <div class="section-title">
+            <div>
+                <p class="eyebrow">Период</p>
+                <h2 th:text="${#temporals.format(report.startDate, 'MMM yyyy') + ' - ' + #temporals.format(report.endDate, 'MMM yyyy')}">Период на отчета</h2>
+            </div>
+            <span class="pill" th:text="${report.events.size() + ' събития'}">0 събития</span>
+        </div>
+
+        <form method="get" th:action="@{/reports}" class="report-filters">
+            <label>Месец
+                <input type="month" name="month" th:value="${monthValue}" th:min="${minMonth}" th:max="${maxMonth}" required>
+            </label>
+            <div class="report-actions">
+                <button type="submit" name="months" value="1" th:classappend="${report.monthsBack == 1} ? '' : ' secondary'">1 месец</button>
+                <button type="submit" name="months" value="6" th:classappend="${report.monthsBack == 6} ? '' : ' secondary'">6 месеца</button>
+                <button type="submit" name="months" value="12" th:classappend="${report.monthsBack == 12} ? '' : ' secondary'">12 месеца</button>
+            </div>
+        </form>
+
+        <div class="summary-grid">
+            <article>
+                <span>Събития</span>
+                <strong th:text="${report.events.size()}">0</strong>
+            </article>
+            <article>
+                <span>Платени регистрации</span>
+                <strong th:text="${report.totalPaidRegistrations}">0</strong>
+            </article>
+            <article>
+                <span>Събрани средства</span>
+                <strong th:text="${#numbers.formatDecimal(report.totalRevenue, 1, 2) + ' BGN'}">0.00 BGN</strong>
+            </article>
+        </div>
+
+        <div class="empty" th:if="${report.events.isEmpty()}">Няма събития за този период.</div>
+        <table class="data-table" th:if="${!report.events.isEmpty()}">
+            <thead>
+            <tr>
+                <th>Събитие</th>
+                <th>Категория</th>
+                <th>Начало</th>
+                <th>Статус</th>
+                <th>Цена</th>
+                <th>Платени регистрации</th>
+                <th>Събрани средства</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="item : ${report.events}">
+                <td th:text="${item.event.title}">Event</td>
+                <td th:text="${item.event.category}">Category</td>
+                <td th:text="${#temporals.format(item.event.startsAt, 'yyyy-MM-dd HH:mm')}">Date</td>
+                <td th:text="${item.event.status}">Status</td>
+                <td th:text="${#numbers.formatDecimal(item.event.ticketPrice, 1, 2) + ' BGN'}">0.00 BGN</td>
+                <td th:text="${item.paidRegistrations}">0</td>
+                <td th:text="${#numbers.formatDecimal(item.revenue, 1, 2) + ' BGN'}">0.00 BGN</td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+</body>
+</html>

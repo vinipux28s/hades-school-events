@@ -12,10 +12,13 @@
         <a class="back-link" th:href="@{/}">Back to events</a>
         <h1 th:text="${view.event.title}">Event</h1>
     </div>
-    <form method="post" action="/logout" class="account-bar">
+    <div class="account-bar">
         <span th:text="${currentUser.displayName + ' - ' + currentUser.role}">User</span>
-        <button class="secondary" type="submit">Log out</button>
-    </form>
+        <a class="button secondary" th:href="@{/reports}">Отчети</a>
+        <form method="post" action="/logout">
+            <button class="secondary" type="submit">Log out</button>
+        </form>
+    </div>
 </header>
 
 <main class="layout">
@@ -43,6 +46,10 @@
                 <div>
                     <dt>Capacity</dt>
                     <dd th:text="${view.confirmedCount + '/' + view.event.capacity + ' confirmed, ' + view.waitlistCount + ' waitlisted'}">0</dd>
+                </div>
+                <div>
+                    <dt>Ticket price</dt>
+                    <dd th:text="${#numbers.formatDecimal(view.event.ticketPrice, 1, 2) + ' BGN'}">0.00 BGN</dd>
                 </div>
             </dl>
         </div>

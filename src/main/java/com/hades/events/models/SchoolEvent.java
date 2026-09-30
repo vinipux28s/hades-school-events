@@ -1,5 +1,6 @@
 package com.hades.events.models;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -14,6 +15,7 @@ public class SchoolEvent {
     private LocalDateTime endsAt;
     private String location = "";
     private int capacity = 1;
+    private BigDecimal ticketPrice = BigDecimal.ZERO;
     private EventStatus status = EventStatus.DRAFT;
     private Instant createdAt = Instant.now();
     private Instant updatedAt = Instant.now();
@@ -88,6 +90,14 @@ public class SchoolEvent {
 
     public void setCapacity(int capacity) {
         this.capacity = capacity;
+    }
+
+    public BigDecimal getTicketPrice() {
+        return ticketPrice;
+    }
+
+    public void setTicketPrice(BigDecimal ticketPrice) {
+        this.ticketPrice = ticketPrice == null ? BigDecimal.ZERO : ticketPrice;
     }
 
     public EventStatus getStatus() {

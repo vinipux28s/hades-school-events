@@ -1,5 +1,6 @@
 package com.hades.events.models;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -15,6 +16,7 @@ public class EventForm {
     private LocalDateTime endsAt = LocalDateTime.now().plusDays(3).plusHours(2).withSecond(0).withNano(0);
     private String location = "";
     private int capacity = 20;
+    private BigDecimal ticketPrice = BigDecimal.ZERO;
     private boolean published;
 
     public UUID getOrganizerId() {
@@ -79,6 +81,14 @@ public class EventForm {
 
     public void setCapacity(int capacity) {
         this.capacity = capacity;
+    }
+
+    public BigDecimal getTicketPrice() {
+        return ticketPrice;
+    }
+
+    public void setTicketPrice(BigDecimal ticketPrice) {
+        this.ticketPrice = ticketPrice == null ? BigDecimal.ZERO : ticketPrice;
     }
 
     public boolean isPublished() {

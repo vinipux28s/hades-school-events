@@ -9,7 +9,7 @@ import com.hades.events.models.SchoolEvent;
 import com.hades.events.repositories.EventRepository;
 import com.hades.events.repositories.RegistrationRepository;
 
-import java.security.Timestamp;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -44,6 +44,7 @@ public class EventService {
         event.setEndsAt(form.getEndsAt());
         event.setLocation(clean(form.getLocation()));
         event.setCapacity(Math.max(1, form.getCapacity()));
+        event.setTicketPrice(form.getTicketPrice().max(BigDecimal.ZERO));
         event.setStatus(form.isPublished() ? EventStatus.PUBLISHED : EventStatus.DRAFT);
         eventRepository.save(event);
 

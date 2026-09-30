@@ -24,6 +24,7 @@ public class EventRepository {
         event.setEndsAt(rs.getTimestamp("ends_at").toLocalDateTime());
         event.setLocation(rs.getString("location"));
         event.setCapacity(rs.getInt("capacity"));
+        event.setTicketPrice(rs.getBigDecimal("ticket_price"));
         event.setStatus(EventStatus.valueOf(rs.getString("status")));
         event.setCreatedAt(rs.getTimestamp("created_at").toInstant());
         event.setUpdatedAt(rs.getTimestamp("updated_at").toInstant());
@@ -40,7 +41,7 @@ public class EventRepository {
         int updated = jdbc.update("""
                 UPDATE school_events
                 SET organizer_id = ?, title = ?, description = ?, category = ?, starts_at = ?, ends_at = ?,
-                    location = ?, capacity = ?, status = ?, created_at = ?, updated_at = ?
+                    location = ?, capacity = ?, ticket_price = ?, status = ?, created_at = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 event.getOrganizerId(),
@@ -51,6 +52,7 @@ public class EventRepository {
                 Timestamp.valueOf(event.getEndsAt()),
                 event.getLocation(),
                 event.getCapacity(),
+                event.getTicketPrice(),
                 event.getStatus().name(),
                 Timestamp.from(event.getCreatedAt()),
                 Timestamp.from(event.getUpdatedAt()),
@@ -59,8 +61,8 @@ public class EventRepository {
             jdbc.update("""
                     INSERT INTO school_events
                         (id, organizer_id, title, description, category, starts_at, ends_at,
-                         location, capacity, status, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         location, capacity, ticket_price, status, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     event.getId(),
                     event.getOrganizerId(),
@@ -71,6 +73,7 @@ public class EventRepository {
                     Timestamp.valueOf(event.getEndsAt()),
                     event.getLocation(),
                     event.getCapacity(),
+                    event.getTicketPrice(),
                     event.getStatus().name(),
                     Timestamp.from(event.getCreatedAt()),
                     Timestamp.from(event.getUpdatedAt()));
@@ -89,6 +92,10 @@ public class EventRepository {
     }
 
     public List<SchoolEvent> filter(LocalDateTime rangeStart, LocalDateTime rangeEnd) {
-        return jdbc.query("SELECT * FROM school_events WHERE starts_at > ? AND ends_at < ? ORDER BY starts_at, title", ROW_MAPPER, rangeStart, rangeEnd);
+        return jdbc.query(
+                "SELECT * FROM school_events WHERE starts_at >= ? AND starts_at < ? ORDER BY starts_at, title",
+                ROW_MAPPER,
+                rangeStart,
+                rangeEnd);
     }
 }

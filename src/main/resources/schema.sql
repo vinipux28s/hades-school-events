@@ -21,12 +21,15 @@ CREATE TABLE IF NOT EXISTS school_events (
     ends_at TIMESTAMP NOT NULL,
     location VARCHAR(160) NOT NULL,
     capacity INTEGER NOT NULL,
+    ticket_price DECIMAL(10,2) NOT NULL DEFAULT 0,
     status VARCHAR(40) NOT NULL,
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT fk_school_events_organizer
         FOREIGN KEY (organizer_id) REFERENCES app_users(id)
 );
+
+ALTER TABLE school_events ADD COLUMN IF NOT EXISTS ticket_price DECIMAL(10,2) NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS registrations (
     id UUID PRIMARY KEY,
