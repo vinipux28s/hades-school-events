@@ -184,4 +184,46 @@ class AuthFlowTests {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/"));
     }
+
+    @Test
+    void adminSearchesSortsAndPagesManagedUsers() throws Exception {
+        MvcResult login = mockMvc.perform(post("/login")
+                        .param("email", "admin@hades.local")
+                        .param("password", "password"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) login.getRequest().getSession();
+        var admin = userService.authenticate("admin@hades.local", "password");
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String lowEmail = "aa-vet-" + suffix + "@clinic.local";
+        String highEmail = "zz-vet-" + suffix + "@clinic.local";
+
+        userService.createManagedUser(admin, "Alpha Vet " + suffix, lowEmail, "+359100", "secret1", UserRole.VET);
+        userService.createManagedUser(admin, "Zulu Vet " + suffix, highEmail, "+359200", "secret1", UserRole.VET);
+
+        mockMvc.perform(get("/users")
+                        .param("q", suffix)
+                        .param("role", "VET")
+                        .param("sort", "email")
+                        .param("dir", "desc")
+                        .param("size", "1")
+                        .session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(highEmail)))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString(lowEmail))))
+                .andExpect(content().string(containsString("Напред")));
+
+        mockMvc.perform(get("/users")
+                        .param("q", suffix)
+                        .param("role", "VET")
+                        .param("sort", "email")
+                        .param("dir", "desc")
+                        .param("page", "1")
+                        .param("size", "1")
+                        .session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(lowEmail)))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString(highEmail))))
+                .andExpect(content().string(containsString("Назад")));
+    }
 }

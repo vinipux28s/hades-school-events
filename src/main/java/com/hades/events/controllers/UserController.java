@@ -2,8 +2,11 @@ package com.hades.events.controllers;
 
 import com.hades.events.models.AppUser;
 import com.hades.events.models.UserRole;
+import com.hades.events.services.UserService.UserPage;
 import com.hades.events.services.UserService;
 import jakarta.servlet.http.HttpSession;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -24,7 +27,15 @@ public class UserController {
     }
 
     @GetMapping("/users")
-    public String users(HttpSession session, Model model) {
+    public String users(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String role,
+            @RequestParam(defaultValue = "name") String sort,
+            @RequestParam(defaultValue = "asc") String dir,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "5") int size,
+            HttpSession session,
+            Model model) {
         AppUser admin = currentUser.get(session).orElse(null);
         if (admin == null) {
             return "redirect:/login";
@@ -32,9 +43,18 @@ public class UserController {
         if (!userService.isAdmin(admin)) {
             return "redirect:/";
         }
+        UserRole selectedRole = parseRole(role);
+        UserPage userPage = userService.searchManagedUsers(q, selectedRole, sort, dir, page, size);
         model.addAttribute("currentUser", admin);
-        model.addAttribute("users", userService.managedUsers());
+        model.addAttribute("users", userPage.users());
+        model.addAttribute("userPage", userPage);
         model.addAttribute("roles", userService.managedRoles());
+        model.addAttribute("q", q == null ? "" : q);
+        model.addAttribute("selectedRole", selectedRole);
+        model.addAttribute("sort", sort);
+        model.addAttribute("dir", dir);
+        model.addAttribute("size", userPage.size());
+        model.addAttribute("queryString", queryString(q, selectedRole, sort, dir, userPage.page(), userPage.size()));
         return "users";
     }
 
@@ -45,6 +65,7 @@ public class UserController {
             @RequestParam(required = false) String phone,
             @RequestParam String password,
             @RequestParam UserRole role,
+            @RequestParam(required = false) String returnTo,
             HttpSession session,
             RedirectAttributes redirectAttributes) {
         try {
@@ -53,7 +74,7 @@ public class UserController {
         } catch (RuntimeException exception) {
             redirectAttributes.addFlashAttribute("error", exception.getMessage());
         }
-        return "redirect:/users";
+        return redirectToUsers(returnTo);
     }
 
     @PostMapping("/users/{id}")
@@ -63,6 +84,7 @@ public class UserController {
             @RequestParam String email,
             @RequestParam(required = false) String phone,
             @RequestParam UserRole role,
+            @RequestParam(required = false) String returnTo,
             HttpSession session,
             RedirectAttributes redirectAttributes) {
         try {
@@ -73,12 +95,13 @@ public class UserController {
         } catch (RuntimeException exception) {
             redirectAttributes.addFlashAttribute("error", exception.getMessage());
         }
-        return "redirect:/users";
+        return redirectToUsers(returnTo);
     }
 
     @PostMapping("/users/{id}/deactivate")
     public String deactivate(
             @PathVariable UUID id,
+            @RequestParam(required = false) String returnTo,
             HttpSession session,
             RedirectAttributes redirectAttributes) {
         try {
@@ -87,7 +110,7 @@ public class UserController {
         } catch (RuntimeException exception) {
             redirectAttributes.addFlashAttribute("error", exception.getMessage());
         }
-        return "redirect:/users";
+        return redirectToUsers(returnTo);
     }
 
     private AppUser requireAdmin(HttpSession session) {
@@ -97,5 +120,32 @@ public class UserController {
             throw new IllegalArgumentException("Only administrators can manage users.");
         }
         return user;
+    }
+
+    private String redirectToUsers(String returnTo) {
+        if (returnTo == null || returnTo.isBlank()) {
+            return "redirect:/users";
+        }
+        return "redirect:/users?" + returnTo;
+    }
+
+    private UserRole parseRole(String role) {
+        if (role == null || role.isBlank()) {
+            return null;
+        }
+        return UserRole.valueOf(role);
+    }
+
+    private String queryString(String q, UserRole role, String sort, String dir, int page, int size) {
+        return "q=" + encode(q == null ? "" : q)
+                + "&role=" + encode(role == null ? "" : role.name())
+                + "&sort=" + encode(sort)
+                + "&dir=" + encode(dir)
+                + "&page=" + page
+                + "&size=" + size;
+    }
+
+    private String encode(String value) {
+        return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 }

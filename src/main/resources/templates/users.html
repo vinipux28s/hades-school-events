@@ -24,15 +24,53 @@
                 <p class="eyebrow">Управление</p>
                 <h2>Профили и роли</h2>
             </div>
-            <span class="pill" th:text="${users.size() + ' потребители'}">0 потребители</span>
+            <span class="pill" th:text="${userPage.totalItems + ' потребители'}">0 потребители</span>
         </div>
 
         <div th:if="${message}" class="flash success" th:text="${message}"></div>
         <div th:if="${error}" class="flash error" th:text="${error}"></div>
 
+        <form method="get" th:action="@{/users}" class="user-search-form">
+            <label>Търсене
+                <input name="q" th:value="${q}" placeholder="Име, email, телефон или роля">
+            </label>
+            <label>Роля
+                <select name="role">
+                    <option value="">Всички</option>
+                    <option th:each="role : ${roles}" th:value="${role}" th:text="${role}" th:selected="${role == selectedRole}"></option>
+                </select>
+            </label>
+            <label>Сортиране
+                <select name="sort">
+                    <option value="name" th:selected="${sort == 'name'}">Име</option>
+                    <option value="email" th:selected="${sort == 'email'}">Email</option>
+                    <option value="phone" th:selected="${sort == 'phone'}">Телефон</option>
+                    <option value="role" th:selected="${sort == 'role'}">Роля</option>
+                    <option value="status" th:selected="${sort == 'status'}">Статус</option>
+                </select>
+            </label>
+            <label>Посока
+                <select name="dir">
+                    <option value="asc" th:selected="${dir != 'desc'}">Възходящо</option>
+                    <option value="desc" th:selected="${dir == 'desc'}">Низходящо</option>
+                </select>
+            </label>
+            <label>На страница
+                <select name="size">
+                    <option value="5" th:selected="${size == 5}">5</option>
+                    <option value="10" th:selected="${size == 10}">10</option>
+                    <option value="20" th:selected="${size == 20}">20</option>
+                </select>
+            </label>
+            <button type="submit">Филтрирай</button>
+            <a class="button secondary" th:href="@{/users}">Изчисти</a>
+        </form>
+
+        <div class="empty" th:if="${users.isEmpty()}">Няма намерени потребители.</div>
         <div class="user-management">
             <article class="user-row" th:each="user : ${users}" th:classappend="${!user.active} ? ' inactive'">
                 <form method="post" th:action="@{/users/{id}(id=${user.id})}" class="user-edit-form">
+                    <input type="hidden" name="returnTo" th:value="${queryString}">
                     <label>Име
                         <input name="displayName" th:value="${user.displayName}" required maxlength="120" th:disabled="${!user.active}">
                     </label>
@@ -50,11 +88,22 @@
                     <button type="submit" th:disabled="${!user.active}">Запази</button>
                 </form>
                 <form method="post" th:if="${user.active}" th:action="@{/users/{id}/deactivate(id=${user.id})}" class="inline-form">
+                    <input type="hidden" name="returnTo" th:value="${queryString}">
                     <button type="submit" class="danger">Деактивирай</button>
                 </form>
                 <span class="pill" th:if="${!user.active}">Деактивиран</span>
             </article>
         </div>
+
+        <nav class="pagination" th:if="${userPage.totalPages > 1}">
+            <a class="button secondary"
+               th:if="${userPage.hasPrevious()}"
+               th:href="@{/users(q=${q},role=${selectedRole},sort=${sort},dir=${dir},page=${userPage.page - 1},size=${size})}">Назад</a>
+            <span th:text="${'Страница ' + userPage.displayPage() + ' от ' + userPage.totalPages}">Страница 1 от 1</span>
+            <a class="button secondary"
+               th:if="${userPage.hasNext()}"
+               th:href="@{/users(q=${q},role=${selectedRole},sort=${sort},dir=${dir},page=${userPage.page + 1},size=${size})}">Напред</a>
+        </nav>
     </section>
 
     <aside class="stack">
@@ -62,6 +111,7 @@
             <p class="eyebrow">Нов потребител</p>
             <h2>Създаване</h2>
             <form method="post" th:action="@{/users}" class="form-grid">
+                <input type="hidden" name="returnTo" th:value="${queryString}">
                 <label>Име
                     <input name="displayName" required maxlength="120">
                 </label>

@@ -3,8 +3,10 @@ package com.hades.events.services;
 import com.hades.events.models.AppUser;
 import com.hades.events.models.UserRole;
 import com.hades.events.repositories.UserRepository;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -126,6 +128,27 @@ public class UserService {
                 .toList();
     }
 
+    public UserPage searchManagedUsers(String query, UserRole role, String sort, String direction, int page, int size) {
+        String normalizedQuery = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        int safeSize = Math.min(Math.max(size, 1), 20);
+        Comparator<AppUser> comparator = userComparator(sort);
+        if ("desc".equalsIgnoreCase(direction)) {
+            comparator = comparator.reversed();
+        }
+
+        List<AppUser> filtered = managedUsers().stream()
+                .filter(user -> role == null || user.getRole() == role)
+                .filter(user -> normalizedQuery.isBlank() || matchesUser(user, normalizedQuery))
+                .sorted(comparator.thenComparing(AppUser::getId))
+                .toList();
+
+        int totalPages = Math.max(1, (int) Math.ceil(filtered.size() / (double) safeSize));
+        int safePage = Math.min(Math.max(page, 0), totalPages - 1);
+        int from = safePage * safeSize;
+        int to = Math.min(from + safeSize, filtered.size());
+        return new UserPage(filtered.subList(from, to), filtered.size(), safePage, safeSize, totalPages);
+    }
+
     public List<AppUser> students() {
         return userRepository.findByRole(UserRole.STUDENT);
     }
@@ -170,7 +193,43 @@ public class UserService {
         return phone == null ? "" : phone.trim();
     }
 
+    private boolean matchesUser(AppUser user, String query) {
+        return user.getDisplayName().toLowerCase(Locale.ROOT).contains(query)
+                || user.getEmail().toLowerCase(Locale.ROOT).contains(query)
+                || user.getPhone().toLowerCase(Locale.ROOT).contains(query)
+                || user.getRole().name().toLowerCase(Locale.ROOT).contains(query);
+    }
+
+    private Comparator<AppUser> userComparator(String sort) {
+        return switch (sort == null ? "" : sort) {
+            case "email" -> Comparator.comparing(AppUser::getEmail, String.CASE_INSENSITIVE_ORDER);
+            case "phone" -> Comparator.comparing(AppUser::getPhone, String.CASE_INSENSITIVE_ORDER);
+            case "role" -> Comparator.comparing(user -> user.getRole().name());
+            case "status" -> Comparator.comparing(AppUser::isActive).reversed();
+            default -> Comparator.comparing(AppUser::getDisplayName, String.CASE_INSENSITIVE_ORDER);
+        };
+    }
+
     public List<AppUser> orderUsers() {
         return userRepository.orderUsers();
+    }
+
+    public record UserPage(
+            List<AppUser> users,
+            int totalItems,
+            int page,
+            int size,
+            int totalPages) {
+        public int displayPage() {
+            return page + 1;
+        }
+
+        public boolean hasPrevious() {
+            return page > 0;
+        }
+
+        public boolean hasNext() {
+            return page + 1 < totalPages;
+        }
     }
 }

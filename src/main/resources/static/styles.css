@@ -337,6 +337,14 @@ textarea {
     gap: 12px;
 }
 
+.user-search-form {
+    align-items: end;
+    display: grid;
+    gap: 10px;
+    grid-template-columns: minmax(180px, 1.4fr) 140px 140px 140px 120px auto auto;
+    margin-bottom: 16px;
+}
+
 .user-row {
     border: 1px solid var(--line);
     border-radius: 8px;
@@ -358,6 +366,14 @@ textarea {
 
 .inline-form {
     margin: 0;
+}
+
+.pagination {
+    align-items: center;
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+    margin-top: 16px;
 }
 
 .empty {
@@ -411,8 +427,14 @@ textarea {
 
     .report-filters,
     .summary-grid,
+    .user-search-form,
     .user-edit-form {
         grid-template-columns: 1fr;
+    }
+
+    .pagination {
+        align-items: stretch;
+        flex-direction: column;
     }
 
     .stack {
