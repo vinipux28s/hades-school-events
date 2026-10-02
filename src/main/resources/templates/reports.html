@@ -32,6 +32,7 @@
                 <button type="submit" name="months" value="1" th:classappend="${report.monthsBack == 1} ? '' : ' secondary'">1 месец</button>
                 <button type="submit" name="months" value="6" th:classappend="${report.monthsBack == 6} ? '' : ' secondary'">6 месеца</button>
                 <button type="submit" name="months" value="12" th:classappend="${report.monthsBack == 12} ? '' : ' secondary'">12 месеца</button>
+                <a class="button secondary" th:href="@{/reports.pdf(month=${monthValue},months=${report.monthsBack})}">PDF</a>
             </div>
         </form>
 
