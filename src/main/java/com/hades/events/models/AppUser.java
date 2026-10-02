@@ -7,9 +7,11 @@ public class AppUser {
     private UUID id = UUID.randomUUID();
     private String displayName = "";
     private String email = "";
+    private String phone = "";
     private String passwordHash;
     private UserRole role = UserRole.STUDENT;
     private LocalDateTime registeredAt = LocalDateTime.now();
+    private boolean active = true;
 
     public AppUser() {
     }
@@ -44,6 +46,14 @@ public class AppUser {
         this.email = email;
     }
 
+    public String getPhone() {
+        return phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone == null ? "" : phone;
+    }
+
     public String getPasswordHash() {
         return passwordHash;
     }
@@ -66,5 +76,13 @@ public class AppUser {
 
     public void setRegisteredAt(LocalDateTime registeredAt) {
         this.registeredAt = registeredAt;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
     }
 }

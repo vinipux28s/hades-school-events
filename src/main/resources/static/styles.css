@@ -332,6 +332,34 @@ textarea {
     border-top: 0;
 }
 
+.user-management {
+    display: grid;
+    gap: 12px;
+}
+
+.user-row {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+}
+
+.user-row.inactive {
+    opacity: .62;
+}
+
+.user-edit-form {
+    align-items: end;
+    display: grid;
+    gap: 10px;
+    grid-template-columns: 1.2fr 1.4fr 1fr 150px auto;
+}
+
+.inline-form {
+    margin: 0;
+}
+
 .empty {
     color: var(--muted);
 }
@@ -382,7 +410,8 @@ textarea {
     }
 
     .report-filters,
-    .summary-grid {
+    .summary-grid,
+    .user-edit-form {
         grid-template-columns: 1fr;
     }
 

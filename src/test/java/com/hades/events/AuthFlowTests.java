@@ -18,8 +18,11 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import com.hades.events.models.UserRole;
+import com.hades.events.services.UserService;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.UUID;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:auth-flow;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
@@ -29,6 +32,9 @@ import java.time.YearMonth;
 class AuthFlowTests {
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private UserService userService;
 
     @Test
     void registerSignsUserIn() throws Exception {
@@ -109,5 +115,73 @@ class AuthFlowTests {
                 .andReturn();
 
         assertThat(pdf.getResponse().getContentAsByteArray()).startsWith(new byte[] {'%', 'P', 'D', 'F'});
+    }
+
+    @Test
+    void adminCreatesUpdatesAndDeactivatesManagedUsers() throws Exception {
+        MvcResult login = mockMvc.perform(post("/login")
+                        .param("email", "admin@hades.local")
+                        .param("password", "password"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) login.getRequest().getSession();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String email = "vet-" + suffix + "@clinic.local";
+        String updatedEmail = "reception-" + suffix + "@clinic.local";
+
+        mockMvc.perform(post("/users")
+                        .param("displayName", "Dr Vet")
+                        .param("email", email)
+                        .param("phone", "+359111222")
+                        .param("password", "secret1")
+                        .param("role", "VET")
+                        .session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/users"));
+
+        var user = userService.allUsers().stream()
+                .filter(item -> item.getEmail().equals(email))
+                .findFirst()
+                .orElseThrow();
+
+        mockMvc.perform(post("/users/" + user.getId())
+                        .param("displayName", "Reception Lead")
+                        .param("email", updatedEmail)
+                        .param("phone", "+359333444")
+                        .param("role", "RECEPTION")
+                        .session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/users"));
+
+        var updated = userService.get(user.getId());
+        assertThat(updated.getDisplayName()).isEqualTo("Reception Lead");
+        assertThat(updated.getEmail()).isEqualTo(updatedEmail);
+        assertThat(updated.getPhone()).isEqualTo("+359333444");
+        assertThat(updated.getRole()).isEqualTo(UserRole.RECEPTION);
+
+        mockMvc.perform(post("/users/" + user.getId() + "/deactivate").session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/users"));
+
+        assertThat(userService.get(user.getId()).isActive()).isFalse();
+
+        mockMvc.perform(post("/login")
+                        .param("email", updatedEmail)
+                        .param("password", "secret1"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login"));
+    }
+
+    @Test
+    void nonAdminCannotOpenUserManagement() throws Exception {
+        MvcResult login = mockMvc.perform(post("/login")
+                        .param("email", "alex@student.local")
+                        .param("password", "password"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+
+        mockMvc.perform(get("/users").session((MockHttpSession) login.getRequest().getSession()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/"));
     }
 }

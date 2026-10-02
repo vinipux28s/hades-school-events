@@ -3,6 +3,7 @@ package com.hades.events.services;
 import com.hades.events.models.AppUser;
 import com.hades.events.models.UserRole;
 import com.hades.events.repositories.UserRepository;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class UserService {
     private static final String SEEDED_PASSWORD = "password";
+    private static final EnumSet<UserRole> MANAGED_ROLES = EnumSet.of(UserRole.ADMIN, UserRole.VET, UserRole.RECEPTION);
 
     private final UserRepository userRepository;
     private final PasswordService passwordService;
@@ -37,6 +39,7 @@ public class UserService {
 
     public AppUser authenticate(String email, String password) {
         return userRepository.findByEmail(normalizeEmail(email))
+                .filter(AppUser::isActive)
                 .filter(user -> passwordService.matches(password, user.getPasswordHash()))
                 .orElseThrow(() -> new IllegalArgumentException("Invalid email or password."));
     }
@@ -63,6 +66,51 @@ public class UserService {
         return userRepository.save(user);
     }
 
+    public AppUser createManagedUser(AppUser actor, String displayName, String email, String phone, String password, UserRole role) {
+        requireAdmin(actor);
+        requireManagedRole(role);
+        AppUser user = createUser(displayName, email, password, role);
+        user.setPhone(normalizePhone(phone));
+        return userRepository.save(user);
+    }
+
+    public AppUser updateProfile(AppUser actor, UUID id, String displayName, String email, String phone) {
+        AppUser user = editableUser(actor, id);
+        String normalizedName = displayName == null ? "" : displayName.trim();
+        String normalizedEmail = normalizeEmail(email);
+        if (normalizedName.isBlank()) {
+            throw new IllegalArgumentException("Display name is required.");
+        }
+        if (normalizedEmail.isBlank()) {
+            throw new IllegalArgumentException("Email is required.");
+        }
+        if (userRepository.existsByEmailExcept(normalizedEmail, id)) {
+            throw new IllegalArgumentException("Email is already registered.");
+        }
+        user.setDisplayName(normalizedName);
+        user.setEmail(normalizedEmail);
+        user.setPhone(normalizePhone(phone));
+        return userRepository.save(user);
+    }
+
+    public AppUser updateRole(AppUser actor, UUID id, UserRole role) {
+        requireAdmin(actor);
+        requireManagedRole(role);
+        AppUser user = get(id);
+        user.setRole(role);
+        return userRepository.save(user);
+    }
+
+    public void deactivate(AppUser actor, UUID id) {
+        requireAdmin(actor);
+        if (actor.getId().equals(id)) {
+            throw new IllegalArgumentException("You cannot deactivate your own account.");
+        }
+        AppUser user = get(id);
+        user.setActive(false);
+        userRepository.save(user);
+    }
+
     public AppUser get(UUID id) {
         return userRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found."));
@@ -72,16 +120,54 @@ public class UserService {
         return userRepository.findAll();
     }
 
+    public List<AppUser> managedUsers() {
+        return allUsers().stream()
+                .filter(user -> MANAGED_ROLES.contains(user.getRole()))
+                .toList();
+    }
+
     public List<AppUser> students() {
         return userRepository.findByRole(UserRole.STUDENT);
     }
 
     public List<AppUser> eventManagers() {
-        return userRepository.findByRoles(UserRole.ORGANIZER, UserRole.SUPER_ADMIN);
+        return userRepository.findByRoles(UserRole.ORGANIZER, UserRole.SUPER_ADMIN, UserRole.ADMIN);
+    }
+
+    public List<UserRole> managedRoles() {
+        return List.copyOf(MANAGED_ROLES);
+    }
+
+    public boolean isAdmin(AppUser user) {
+        return user != null && (user.getRole() == UserRole.ADMIN || user.getRole() == UserRole.SUPER_ADMIN);
+    }
+
+    private AppUser editableUser(AppUser actor, UUID id) {
+        AppUser user = get(id);
+        if (!isAdmin(actor) && !actor.getId().equals(id)) {
+            throw new IllegalArgumentException("Only administrators can update another user.");
+        }
+        return user;
+    }
+
+    private void requireAdmin(AppUser actor) {
+        if (!isAdmin(actor)) {
+            throw new IllegalArgumentException("Only administrators can manage users.");
+        }
+    }
+
+    private void requireManagedRole(UserRole role) {
+        if (!MANAGED_ROLES.contains(role)) {
+            throw new IllegalArgumentException("Unsupported user role.");
+        }
     }
 
     private String normalizeEmail(String email) {
         return email == null ? "" : email.trim().toLowerCase();
+    }
+
+    private String normalizePhone(String phone) {
+        return phone == null ? "" : phone.trim();
     }
 
     public List<AppUser> orderUsers() {

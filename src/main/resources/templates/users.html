@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="bg" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Потребители - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body>
+<header class="topbar">
+    <div>
+        <a class="back-link" th:href="@{/}">Назад</a>
+        <h1>Потребители</h1>
+    </div>
+    <div class="account-bar">
+        <span th:text="${currentUser.displayName + ' - ' + currentUser.role}">Admin</span>
+    </div>
+</header>
+
+<main class="layout">
+    <section class="panel wide">
+        <div class="section-title">
+            <div>
+                <p class="eyebrow">Управление</p>
+                <h2>Профили и роли</h2>
+            </div>
+            <span class="pill" th:text="${users.size() + ' потребители'}">0 потребители</span>
+        </div>
+
+        <div th:if="${message}" class="flash success" th:text="${message}"></div>
+        <div th:if="${error}" class="flash error" th:text="${error}"></div>
+
+        <div class="user-management">
+            <article class="user-row" th:each="user : ${users}" th:classappend="${!user.active} ? ' inactive'">
+                <form method="post" th:action="@{/users/{id}(id=${user.id})}" class="user-edit-form">
+                    <label>Име
+                        <input name="displayName" th:value="${user.displayName}" required maxlength="120" th:disabled="${!user.active}">
+                    </label>
+                    <label>Email
+                        <input type="email" name="email" th:value="${user.email}" required maxlength="180" th:disabled="${!user.active}">
+                    </label>
+                    <label>Телефон
+                        <input name="phone" th:value="${user.phone}" maxlength="40" th:disabled="${!user.active}">
+                    </label>
+                    <label>Роля
+                        <select name="role" th:disabled="${!user.active}">
+                            <option th:each="role : ${roles}" th:value="${role}" th:text="${role}" th:selected="${role == user.role}"></option>
+                        </select>
+                    </label>
+                    <button type="submit" th:disabled="${!user.active}">Запази</button>
+                </form>
+                <form method="post" th:if="${user.active}" th:action="@{/users/{id}/deactivate(id=${user.id})}" class="inline-form">
+                    <button type="submit" class="danger">Деактивирай</button>
+                </form>
+                <span class="pill" th:if="${!user.active}">Деактивиран</span>
+            </article>
+        </div>
+    </section>
+
+    <aside class="stack">
+        <section class="panel">
+            <p class="eyebrow">Нов потребител</p>
+            <h2>Създаване</h2>
+            <form method="post" th:action="@{/users}" class="form-grid">
+                <label>Име
+                    <input name="displayName" required maxlength="120">
+                </label>
+                <label>Email
+                    <input type="email" name="email" required maxlength="180">
+                </label>
+                <label>Телефон
+                    <input name="phone" maxlength="40">
+                </label>
+                <label>Парола
+                    <input type="password" name="password" required minlength="6">
+                </label>
+                <label>Роля
+                    <select name="role" required>
+                        <option th:each="role : ${roles}" th:value="${role}" th:text="${role}"></option>
+                    </select>
+                </label>
+                <button type="submit">Създай</button>
+            </form>
+        </section>
+    </aside>
+</main>
+</body>
+</html>

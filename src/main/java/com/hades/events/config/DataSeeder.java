@@ -22,7 +22,7 @@ public class DataSeeder {
             EventService eventService,
             RegistrationService registrationService) {
         return args -> {
-            AppUser admin = userService.createSeedUser("Hades Admin", "admin@hades.local", UserRole.SUPER_ADMIN);
+            AppUser admin = userService.createSeedUser("Hades Admin", "admin@hades.local", UserRole.ADMIN);
             AppUser organizer = userService.createSeedUser("Mira Organizer", "mira@school.local", UserRole.ORGANIZER);
             AppUser alex = userService.createSeedUser("Alex Student", "alex@student.local", UserRole.STUDENT);
             AppUser bo = userService.createSeedUser("Bo Student", "bo@student.local", UserRole.STUDENT);

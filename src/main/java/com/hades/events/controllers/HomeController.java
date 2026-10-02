@@ -74,8 +74,10 @@ public class HomeController {
         model.addAttribute("students", userService.students());
         model.addAttribute("managers", managers);
         model.addAttribute("currentUser", currentUser);
+        model.addAttribute("canManageUsers", userService.isAdmin(currentUser));
         model.addAttribute("canManageEvents", currentUser.getRole().name().equals("ORGANIZER")
-                || currentUser.getRole().name().equals("SUPER_ADMIN"));
+                || currentUser.getRole().name().equals("SUPER_ADMIN")
+                || currentUser.getRole().name().equals("ADMIN"));
         model.addAttribute("eventForm", form);
     }
 }

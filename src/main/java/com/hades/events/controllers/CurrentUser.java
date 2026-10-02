@@ -24,7 +24,8 @@ public class CurrentUser {
     public Optional<AppUser> get(HttpSession session) {
         Object value = session.getAttribute(SESSION_USER_ID);
         if (value instanceof UUID userId) {
-            return Optional.of(userService.get(userId));
+            AppUser user = userService.get(userId);
+            return user.isActive() ? Optional.of(user) : Optional.empty();
         }
         return Optional.empty();
     }
