@@ -37,7 +37,7 @@
             <label>Роля
                 <select name="role">
                     <option value="">Всички</option>
-                    <option th:each="role : ${roles}" th:value="${role}" th:text="${role}" th:selected="${role == selectedRole}"></option>
+                    <option th:each="role : ${searchRoles}" th:value="${role}" th:text="${role}" th:selected="${role == selectedRole}"></option>
                 </select>
             </label>
             <label>Сортиране
@@ -82,7 +82,7 @@
                     </label>
                     <label>Роля
                         <select name="role" th:disabled="${!user.active}">
-                            <option th:each="role : ${roles}" th:value="${role}" th:text="${role}" th:selected="${role == user.role}"></option>
+                            <option th:each="role : ${searchRoles}" th:value="${role}" th:text="${role}" th:selected="${role == user.role}"></option>
                         </select>
                     </label>
                     <button type="submit" th:disabled="${!user.active}">Запази</button>

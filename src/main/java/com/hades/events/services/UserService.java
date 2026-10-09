@@ -97,7 +97,9 @@ public class UserService {
 
     public AppUser updateRole(AppUser actor, UUID id, UserRole role) {
         requireAdmin(actor);
-        requireManagedRole(role);
+        if (role == null) {
+            throw new IllegalArgumentException("Role is required.");
+        }
         AppUser user = get(id);
         user.setRole(role);
         return userRepository.save(user);
@@ -136,7 +138,7 @@ public class UserService {
             comparator = comparator.reversed();
         }
 
-        List<AppUser> filtered = managedUsers().stream()
+        List<AppUser> filtered = allUsers().stream()
                 .filter(user -> role == null || user.getRole() == role)
                 .filter(user -> normalizedQuery.isBlank() || matchesUser(user, normalizedQuery))
                 .sorted(comparator.thenComparing(AppUser::getId))
@@ -159,6 +161,10 @@ public class UserService {
 
     public List<UserRole> managedRoles() {
         return List.copyOf(MANAGED_ROLES);
+    }
+
+    public List<UserRole> searchableRoles() {
+        return List.of(UserRole.values());
     }
 
     public boolean isAdmin(AppUser user) {

@@ -226,4 +226,39 @@ class AuthFlowTests {
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString(highEmail))))
                 .andExpect(content().string(containsString("Назад")));
     }
+
+    @Test
+    void adminSearchFindsStudentsToo() throws Exception {
+        MvcResult login = mockMvc.perform(post("/login")
+                        .param("email", "admin@hades.local")
+                        .param("password", "password"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+
+        mockMvc.perform(get("/users")
+                        .param("q", "Alex Student")
+                        .session((MockHttpSession) login.getRequest().getSession()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Alex Student")))
+                .andExpect(content().string(containsString("alex@student.local")));
+    }
+
+    @Test
+    void adminAnalyticsShowsRegistrationPeriodsAndInsights() throws Exception {
+        MvcResult login = mockMvc.perform(post("/login")
+                        .param("email", "admin@hades.local")
+                        .param("password", "password"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+
+        mockMvc.perform(get("/user-analytics")
+                        .param("period", "year")
+                        .session((MockHttpSession) login.getRequest().getSession()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Активност на потребителите")))
+                .andExpect(content().string(containsString("365 дни")))
+                .andExpect(content().string(containsString("Интелигентен анализ")))
+                .andExpect(content().string(containsString("Alex Student")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("${dashboard"))));
+    }
 }

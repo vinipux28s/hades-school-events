@@ -15,6 +15,7 @@
     <div class="account-bar">
         <span th:text="${currentUser.displayName + ' - ' + currentUser.role}">User</span>
         <a class="button secondary" th:if="${canManageUsers}" th:href="@{/users}">Потребители</a>
+        <a class="button secondary" th:if="${canManageUsers}" th:href="@{/user-analytics}">Анализи</a>
         <a class="button secondary" th:href="@{/reports}">Отчети</a>
         <form method="post" action="/logout">
             <button class="secondary" type="submit">Log out</button>

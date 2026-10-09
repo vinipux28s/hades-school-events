@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="bg" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Анализи на потребители - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body class="analytics-page">
+<header class="topbar analytics-topbar">
+    <div>
+        <a class="back-link" th:href="@{/}">← Към събитията</a>
+        <p class="eyebrow">Административен център</p>
+        <h1>Активност на потребителите</h1>
+    </div>
+    <div class="account-bar">
+        <span th:text="${currentUser.displayName + ' · ' + currentUser.role}">Admin · ADMIN</span>
+        <a class="button secondary" th:href="@{/users}">Управление</a>
+    </div>
+</header>
+
+<main class="analytics-shell">
+    <section class="analytics-hero">
+        <div>
+            <span class="hero-kicker">SMART INSIGHTS</span>
+            <h2>Вижте как расте общността</h2>
+            <p>Фокусирани данни за новите регистрации, подготвени за бързо решение.</p>
+        </div>
+        <div class="hero-total">
+            <span>Всички профили</span>
+            <strong th:text="${dashboard.totalUsers}">0</strong>
+        </div>
+    </section>
+
+    <nav class="period-tabs" aria-label="Период на регистрациите">
+        <a th:each="period : ${dashboard.periods}"
+           th:href="@{/user-analytics(period=${period.key})}"
+           th:classappend="${period.key == dashboard.selectedPeriod} ? ' active' : ''">
+            <span th:text="${period.label}">Днес</span>
+            <strong th:text="${period.count}">0</strong>
+        </a>
+    </nav>
+
+    <section class="analytics-grid">
+        <div class="panel registration-panel">
+            <div class="section-title">
+                <div>
+                    <p class="eyebrow">Избран период</p>
+                    <h2 th:text="${dashboard.selected.label}">Днес</h2>
+                    <p class="muted" th:text="${dashboard.selected.description}">От началото на днешния ден</p>
+                </div>
+                <span class="metric-badge" th:text="${dashboard.selected.count + ' нови'}">0 нови</span>
+            </div>
+
+            <div class="registration-list" th:if="${!dashboard.selected.users.isEmpty()}">
+                <article class="registration-item" th:each="user : ${dashboard.selected.users}">
+                    <span class="avatar" th:text="${#strings.substring(user.displayName, 0, 1).toUpperCase()}">A</span>
+                    <div class="registration-person">
+                        <strong th:text="${user.displayName}">Alex Student</strong>
+                        <span th:text="${user.email}">alex@student.local</span>
+                    </div>
+                    <div class="registration-meta">
+                        <span class="role-chip" th:text="${user.role}">STUDENT</span>
+                        <time th:text="${#temporals.format(user.registeredAt, 'dd.MM.yyyy HH:mm')}">09.10.2026 10:30</time>
+                    </div>
+                </article>
+            </div>
+            <div class="empty-state" th:if="${dashboard.selected.users.isEmpty()}">
+                <span class="empty-icon">⌁</span>
+                <strong>Няма нови регистрации за този период</strong>
+                <span>Когато се появи нов профил, той ще бъде показан тук.</span>
+            </div>
+        </div>
+
+        <aside class="insights-column">
+            <section class="insight-card">
+                <span class="insight-icon">✦</span>
+                <p class="eyebrow">Интелигентен анализ</p>
+                <h2>Какво показват данните?</h2>
+                <p th:text="${dashboard.intelligentInsight}">Няма данни.</p>
+                <div class="recommendation" th:text="${dashboard.intelligentRecommendation}">Препоръка</div>
+            </section>
+
+            <section class="panel period-overview">
+                <div class="section-title">
+                    <h2>Периоди</h2>
+                    <span class="muted">сравнение</span>
+                </div>
+                <div class="overview-row" th:each="period : ${dashboard.periods}">
+                    <div class="overview-label">
+                        <span th:text="${period.label}">Днес</span>
+                        <strong th:text="${period.count}">0</strong>
+                    </div>
+                    <div class="overview-track">
+                        <span th:style="|width: ${period.barWidth(dashboard.maxPeriodCount())}%|"> </span>
+                    </div>
+                </div>
+            </section>
+        </aside>
+    </section>
+</main>
+</body>
+</html>

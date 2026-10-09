@@ -49,6 +49,7 @@ public class UserController {
         model.addAttribute("users", userPage.users());
         model.addAttribute("userPage", userPage);
         model.addAttribute("roles", userService.managedRoles());
+        model.addAttribute("searchRoles", userService.searchableRoles());
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("selectedRole", selectedRole);
         model.addAttribute("sort", sort);
