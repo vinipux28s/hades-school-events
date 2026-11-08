@@ -311,6 +311,15 @@ export async function fetchAdminUsers(auth: AuthState, query: string) {
   })
 }
 
+export async function fetchAdminMaintenance(auth: AuthState) {
+  const response = await fetch(`${apiBaseUrl}/api/admin/maintenance`, { headers: buildHeaders(auth) })
+  if (!response.ok) throw await toApiError(response, "Unable to load maintenance report.")
+  return response.json() as Promise<{
+    invalidRecords: { type: string; id: string; reason: string; createdAtUtc: string }[]
+    expiredSessions: { id: string; userName: string; userEmail: string; createdAtUtc: string; expiresAtUtc: string }[]
+  }>
+}
+
 export async function updateAdminUserRole(auth: AuthState, user: User, role: User["role"]) {
   if (role === "organizer") {
     const promoteResponse = await fetch(`${apiBaseUrl}/api/admin/users/promote`, {

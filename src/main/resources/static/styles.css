@@ -219,6 +219,17 @@ textarea {
     gap: 12px;
 }
 
+.meeting-section {
+    margin-top: 2rem;
+}
+
+.meeting-frame {
+    width: 100%;
+    min-height: 640px;
+    overflow: hidden;
+    border-radius: 0.75rem;
+}
+
 .report-filters {
     align-items: end;
     display: grid;

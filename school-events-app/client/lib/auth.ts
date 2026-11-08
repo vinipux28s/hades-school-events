@@ -162,6 +162,8 @@ export function canManageEvents(user: AuthUser | null) {
 
 export function canAccessRoute(route: string, user: AuthUser | null) {
   const pathname = route.split("?")[0]?.split("#")[0] ?? "/"
+  if (pathname.startsWith("/dashboard/admin")) return user?.role === "SuperAdmin"
+
   const requiresOrganizer =
     pathname.startsWith("/dashboard/manage") || pathname.startsWith("/events/new")
 

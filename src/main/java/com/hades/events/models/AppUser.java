@@ -13,6 +13,10 @@ public class AppUser {
     private LocalDateTime registeredAt = LocalDateTime.now();
     private boolean active = true;
 
+
+
+
+
     public AppUser() {
     }
 
@@ -86,3 +90,5 @@ public class AppUser {
         this.active = active;
     }
 }
+
+

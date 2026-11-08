@@ -19,8 +19,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import com.hades.events.models.UserRole;
+import com.hades.events.models.EventForm;
+import com.hades.events.services.EventService;
+import com.hades.events.services.OnlineMeetingService;
 import com.hades.events.services.UserService;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.UUID;
 
@@ -35,6 +40,12 @@ class AuthFlowTests {
 
     @Autowired
     private UserService userService;
+
+    @Autowired
+    private EventService eventService;
+
+    @Autowired
+    private OnlineMeetingService onlineMeetingService;
 
     @Test
     void registerSignsUserIn() throws Exception {
@@ -261,4 +272,64 @@ class AuthFlowTests {
                 .andExpect(content().string(containsString("Alex Student")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("${dashboard"))));
     }
+
+    @Test
+    void onlyAdminsCanCreateJitsiMeetingsAndUsersCanJoinTheCreatedRoom() throws Exception {
+        var admin = userService.authenticate("admin@hades.local", "password");
+        EventForm form = new EventForm();
+        form.setOrganizerId(admin.getId());
+        form.setTitle("Meeting test " + UUID.randomUUID());
+        form.setDescription("Online meeting authorization test.");
+        form.setCategory("Test");
+        form.setLocation("Online");
+        form.setCapacity(10);
+        form.setTicketPrice(BigDecimal.ZERO);
+        form.setStartsAt(LocalDateTime.now().plusDays(1));
+        form.setEndsAt(form.getStartsAt().plusHours(1));
+        form.setPublished(true);
+        var event = eventService.create(form);
+
+        MvcResult studentLogin = mockMvc.perform(post("/login")
+                        .param("email", "alex@student.local")
+                        .param("password", "password"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        mockMvc.perform(post("/events/" + event.getId() + "/online-meeting")
+                        .session((MockHttpSession) studentLogin.getRequest().getSession()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/events/" + event.getId()));
+        assertThat(onlineMeetingService.findForEvent(event.getId())).isEmpty();
+
+        MvcResult organizerLogin = mockMvc.perform(post("/login")
+                        .param("email", "mira@school.local")
+                        .param("password", "password"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        mockMvc.perform(post("/events/" + event.getId() + "/online-meeting")
+                        .session((MockHttpSession) organizerLogin.getRequest().getSession()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/events/" + event.getId()));
+        assertThat(onlineMeetingService.findForEvent(event.getId())).isEmpty();
+
+        MvcResult adminLogin = mockMvc.perform(post("/login")
+                        .param("email", "admin@hades.local")
+                        .param("password", "password"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        MockHttpSession adminSession = (MockHttpSession) adminLogin.getRequest().getSession();
+        mockMvc.perform(post("/events/" + event.getId() + "/online-meeting").session(adminSession))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/events/" + event.getId()));
+
+        var meeting = onlineMeetingService.findForEvent(event.getId()).orElseThrow();
+        assertThat(meeting.getCreatedBy()).isEqualTo(admin.getId());
+        assertThat(meeting.getRoomName()).startsWith("hades-event-");
+
+        mockMvc.perform(get("/events/" + event.getId())
+                        .session((MockHttpSession) studentLogin.getRequest().getSession()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("meet.jit.si/external_api.js")))
+                .andExpect(content().string(containsString(meeting.getRoomName())));
+    }
+
 }

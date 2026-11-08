@@ -103,6 +103,7 @@ public class PdfReportService {
             }
         }
 
+
         private void write(String text, int size, int leading) throws IOException {
             for (String line : wrap(text, size)) {
                 if (y < 60) {

@@ -69,3 +69,15 @@ CREATE TABLE IF NOT EXISTS notifications (
 
 CREATE INDEX IF NOT EXISTS idx_notifications_user
     ON notifications(user_id);
+
+CREATE TABLE IF NOT EXISTS online_meetings (
+    id UUID PRIMARY KEY,
+    event_id UUID NOT NULL UNIQUE,
+    room_name VARCHAR(100) NOT NULL UNIQUE,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    CONSTRAINT fk_online_meetings_event
+        FOREIGN KEY (event_id) REFERENCES school_events(id),
+    CONSTRAINT fk_online_meetings_creator
+        FOREIGN KEY (created_by) REFERENCES app_users(id)
+);

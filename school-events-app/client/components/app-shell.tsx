@@ -4,6 +4,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import {
   Bell,
+  Database,
   GraduationCap,
   LayoutGrid,
   LogOut,
@@ -29,9 +30,10 @@ import { OrganizerEventPage } from "@/components/organizer/organizer-event-page"
 import { ActivityCenter } from "@/components/notifications/activity-center"
 import { NotificationDetailPage } from "@/components/notifications/notification-detail"
 import { ProfilePanel } from "@/components/profile-panel"
+import { AdminMaintenancePage } from "@/components/admin/maintenance-page"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 
-type View = "events" | "registrations" | "manage" | "activity" | "profile"
+type View = "events" | "registrations" | "manage" | "activity" | "profile" | "admin"
 
 import type { NotificationConnectionState } from "@/lib/types"
 
@@ -71,7 +73,10 @@ export function AppShell() {
     { id: "activity", label: "Activity", icon: Bell },
     { id: "profile", label: "Profile", icon: UserIcon },
   ]
-  const nav = currentUser ? (isOrganizer ? organizerNav : studentNav) : studentNav.filter((item) => item.id === "events")
+  const nav = currentUser
+    ? [...(isOrganizer ? organizerNav : studentNav),
+      ...(currentUser.role === "superadmin" ? [{ id: "admin" as const, label: "Database maintenance", icon: Database }] : [])]
+    : studentNav.filter((item) => item.id === "events")
 
   const handleRefresh = async () => {
     await refreshEvents()
@@ -252,6 +257,7 @@ export function AppShell() {
                   <ActivityCenter />
                 ))}
               {view === "profile" && <ProfilePanel />}
+              {view === "admin" && <AdminMaintenancePage />}
             </div>
           </main>
         </div>
@@ -335,6 +341,7 @@ export function AppShell() {
 }
 
 function resolveView(route: string, isOrganizer: boolean): View {
+  if (route.startsWith("/dashboard/admin")) return "admin"
   if (route.startsWith("/dashboard/registrations")) return "registrations"
   if (route.startsWith("/dashboard/manage")) return "manage"
   if (route.startsWith("/dashboard/activity")) return "activity"
@@ -348,5 +355,6 @@ function viewToRoute(view: View) {
   if (view === "registrations") return "/dashboard/registrations"
   if (view === "manage") return "/dashboard/manage"
   if (view === "activity") return "/dashboard/activity"
+  if (view === "admin") return "/dashboard/admin/maintenance"
   return "/dashboard/profile"
 }

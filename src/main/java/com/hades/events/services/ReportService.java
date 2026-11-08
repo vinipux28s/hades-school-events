@@ -38,19 +38,19 @@ public class ReportService {
         return new Report(month, monthsBack, startDate, endDateExclusive.minusDays(1), events, totalRevenue, totalPaidRegistrations);
     }
 
+    private YearMonth parseMonth(String rawMonth) {
+        if (rawMonth == null || rawMonth.isBlank()) {
+            return YearMonth.now();
+        }
+        return YearMonth.parse(rawMonth);
+    }
+
     private EventReport toReport(SchoolEvent event) {
         long paidRegistrations = registrationRepository.countByEventAndStatuses(
                 event.getId(),
                 RegistrationStatus.CONFIRMED,
                 RegistrationStatus.ATTENDED);
         return new EventReport(event, paidRegistrations, event.getTicketPrice().multiply(BigDecimal.valueOf(paidRegistrations)));
-    }
-
-    private YearMonth parseMonth(String rawMonth) {
-        if (rawMonth == null || rawMonth.isBlank()) {
-            return YearMonth.now();
-        }
-        return YearMonth.parse(rawMonth);
     }
 
     public record Report(

@@ -3,6 +3,7 @@ using api.Data;
 using api.Data.Enums;
 using api.Security;
 using api.Services.Auth;
+using api.Services;
 using api.Services.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,13 +21,19 @@ public sealed class AdminController(
     IUserRoleCache userRoleCache,
     INotificationOutbox notificationOutbox,
     IUserRealtimePublisher userRealtimePublisher,
+    AdminMaintenanceService maintenanceService,
     TimeProvider timeProvider) : ControllerBase
 {
     private readonly SchoolEventsDbContext _dbContext = dbContext;
     private readonly IUserRoleCache _userRoleCache = userRoleCache;
     private readonly INotificationOutbox _notificationOutbox = notificationOutbox;
     private readonly IUserRealtimePublisher _userRealtimePublisher = userRealtimePublisher;
+    private readonly AdminMaintenanceService _maintenanceService = maintenanceService;
     private readonly TimeProvider _timeProvider = timeProvider;
+
+    [HttpGet("~/api/admin/maintenance")]
+    public async Task<ActionResult<AdminMaintenanceReport>> GetMaintenanceReport(CancellationToken cancellationToken) =>
+        Ok(await _maintenanceService.GetReportAsync(cancellationToken));
 
     [HttpGet]
     [ProducesResponseType<IReadOnlyCollection<AdminUserResponse>>(StatusCodes.Status200OK)]

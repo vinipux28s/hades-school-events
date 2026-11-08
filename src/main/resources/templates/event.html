@@ -65,6 +65,34 @@
                 <button class="danger" type="submit" th:disabled="${view.event.status.name() == 'CANCELLED'}">Cancel Event</button>
             </form>
         </div>
+
+        <section class="meeting-section">
+            <p class="eyebrow">Jitsi Meet</p>
+            <h2>Online meeting</h2>
+            <form method="post" th:if="${meeting == null and canCreateOnlineMeeting}"
+                  th:action="@{/events/{id}/online-meeting(id=${view.event.id})}">
+                <button type="submit">Create online meeting</button>
+            </form>
+            <p class="empty" th:if="${meeting == null and !canCreateOnlineMeeting}">
+                An administrator has not created an online meeting for this event yet.
+            </p>
+            <div th:if="${meeting != null}">
+                <p>Join the event meeting below. Allow camera and microphone access when prompted.</p>
+                <div id="jitsi-meet" class="meeting-frame"
+                     th:attr="data-room-name=${meeting.roomName},data-display-name=${currentUser.displayName}"></div>
+                <script src="https://meet.jit.si/external_api.js"></script>
+                <script>
+                    const meetingNode = document.getElementById("jitsi-meet");
+                    const meetingApi = new JitsiMeetExternalAPI("meet.jit.si", {
+                        roomName: meetingNode.dataset.roomName,
+                        parentNode: meetingNode,
+                        width: "100%",
+                        height: 640,
+                        userInfo: { displayName: meetingNode.dataset.displayName }
+                    });
+                </script>
+            </div>
+        </section>
     </section>
 
     <aside class="stack">

@@ -5,6 +5,7 @@ import com.hades.events.models.EventForm;
 import com.hades.events.models.SchoolEvent;
 import com.hades.events.services.EventService;
 import com.hades.events.services.NotificationService;
+import com.hades.events.services.OnlineMeetingService;
 import com.hades.events.services.RegistrationService;
 import com.hades.events.services.UserService;
 import jakarta.servlet.http.HttpSession;
@@ -23,6 +24,7 @@ public class HomeController {
     private final EventService eventService;
     private final RegistrationService registrationService;
     private final NotificationService notificationService;
+    private final OnlineMeetingService onlineMeetingService;
     private final CurrentUser currentUser;
 
     public HomeController(
@@ -30,11 +32,13 @@ public class HomeController {
             EventService eventService,
             RegistrationService registrationService,
             NotificationService notificationService,
+            OnlineMeetingService onlineMeetingService,
             CurrentUser currentUser) {
         this.userService = userService;
         this.eventService = eventService;
         this.registrationService = registrationService;
         this.notificationService = notificationService;
+        this.onlineMeetingService = onlineMeetingService;
         this.currentUser = currentUser;
     }
 
@@ -63,6 +67,8 @@ public class HomeController {
         addSharedModel(model, user);
         model.addAttribute("view", eventService.view(id));
         model.addAttribute("registrations", registrationService.forEventView(id));
+        model.addAttribute("meeting", onlineMeetingService.findForEvent(id).orElse(null));
+        model.addAttribute("canCreateOnlineMeeting", userService.isAdmin(user));
         return "event";
     }
 
