@@ -36,6 +36,6 @@ public class OnlineMeetingService {
         }
 
         String roomName = "hades-event-" + UUID.randomUUID().toString().replace("-", "");
-        return meeting)Repository.create(eventId, roomName, actor.getId();
+        return meetingRepository.create(eventId, roomName, actor.getId());
     }
 }
