@@ -22,6 +22,8 @@ import com.hades.events.models.UserRole;
 import com.hades.events.models.EventForm;
 import com.hades.events.services.EventService;
 import com.hades.events.services.OnlineMeetingService;
+import com.hades.events.services.NotificationService;
+import com.hades.events.models.NotificationType;
 import com.hades.events.services.UserService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -47,6 +49,9 @@ class AuthFlowTests {
     @Autowired
     private OnlineMeetingService onlineMeetingService;
 
+    @Autowired
+    private NotificationService notificationService;
+
     @Test
     void registerSignsUserIn() throws Exception {
         MvcResult result = mockMvc.perform(post("/register")
@@ -70,6 +75,25 @@ class AuthFlowTests {
                         .param("password", "wrong-password"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/login"));
+    }
+
+    @Test
+    void notificationsCanBeMarkedReadOnlyByTheirOwner() {
+        var owner = userService.authenticate("admin@hades.local", "password");
+        var otherUser = userService.authenticate("alex@student.local", "password");
+        var event = eventService.getAll().get(0);
+        var notification = notificationService.notify(owner.getId(), event.getId(),
+                NotificationType.EVENT_PUBLISHED, "Read test", "Ownership check");
+
+        assertThat(notificationService.markRead(notification.getId(), otherUser.getId())).isFalse();
+        assertThat(notificationService.forUser(owner.getId()).stream()
+                .filter(item -> item.getId().equals(notification.getId()))
+                .findFirst().orElseThrow().isRead()).isFalse();
+
+        assertThat(notificationService.markRead(notification.getId(), owner.getId())).isTrue();
+        assertThat(notificationService.forUser(owner.getId()).stream()
+                .filter(item -> item.getId().equals(notification.getId()))
+                .findFirst().orElseThrow().isRead()).isTrue();
     }
 
     @Test

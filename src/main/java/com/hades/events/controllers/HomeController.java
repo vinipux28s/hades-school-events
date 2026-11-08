@@ -2,6 +2,7 @@ package com.hades.events.controllers;
 
 import com.hades.events.models.AppUser;
 import com.hades.events.models.EventForm;
+import com.hades.events.models.NotificationMessage;
 import com.hades.events.models.SchoolEvent;
 import com.hades.events.services.EventService;
 import com.hades.events.services.NotificationService;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 
 @Controller
 public class HomeController {
@@ -51,8 +53,16 @@ public class HomeController {
         addSharedModel(model, user);
         model.addAttribute("eventViews", eventService.listViews());
         model.addAttribute("registrations", registrationService.forUserView(user.getId()));
-        model.addAttribute("notifications", notificationService.forUser(user.getId()));
+        List<NotificationMessage> notifications = notificationService.forUser(user.getId());
+        model.addAttribute("notifications", notifications);
+        model.addAttribute("unreadNotificationCount", notifications.stream().filter(item -> !item.isRead()).count());
         return "index";
+    }
+
+    @PostMapping("/notifications/{id}/read")
+    public String markNotificationRead(@PathVariable UUID id, HttpSession session) {
+        currentUser.get(session).ifPresent(user -> notificationService.markRead(id, user.getId()));
+        return "redirect:/";
     }
 
     @GetMapping("/events/{id}")

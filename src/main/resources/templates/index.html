@@ -124,11 +124,14 @@
 
         <section class="panel">
             <p class="eyebrow">Inbox</p>
-            <h2>Notifications</h2>
+            <h2>Notifications <span class="eyebrow" th:text="${unreadNotificationCount + ' unread'}">0 unread</span></h2>
             <div class="empty" th:if="${notifications.isEmpty()}">No messages.</div>
             <article class="list-row" th:each="notification : ${notifications}">
                 <strong th:text="${notification.title}">Notification</strong>
                 <span th:text="${notification.body}">Body</span>
+                <form method="post" th:if="${!notification.read}" th:action="@{/notifications/{id}/read(id=${notification.id})}">
+                    <button class="button secondary" type="submit">Mark as read</button>
+                </form>
             </article>
         </section>
     </aside>

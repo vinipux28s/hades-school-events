@@ -32,4 +32,8 @@ public class NotificationService {
     public List<NotificationMessage> all() {
         return notificationRepository.findAll();
     }
+
+    public boolean markRead(UUID notificationId, UUID userId) {
+        return notificationRepository.markRead(notificationId, userId) > 0;
+    }
 }

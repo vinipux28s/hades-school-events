@@ -20,6 +20,7 @@ public class NotificationRepository {
         notification.setTitle(rs.getString("title"));
         notification.setBody(rs.getString("body"));
         notification.setCreatedAt(rs.getTimestamp("created_at").toInstant());
+        notification.setRead(rs.getBoolean("is_read"));
         return notification;
     };
 
@@ -32,7 +33,7 @@ public class NotificationRepository {
     public NotificationMessage save(NotificationMessage notification) {
         int updated = jdbc.update("""
                 UPDATE notifications
-                SET user_id = ?, event_id = ?, notification_type = ?, title = ?, body = ?, created_at = ?
+                SET user_id = ?, event_id = ?, notification_type = ?, title = ?, body = ?, created_at = ?, is_read = ?
                 WHERE id = ?
                 """,
                 notification.getUserId(),
@@ -41,12 +42,13 @@ public class NotificationRepository {
                 notification.getTitle(),
                 notification.getBody(),
                 Timestamp.from(notification.getCreatedAt()),
+                notification.isRead(),
                 notification.getId());
         if (updated == 0) {
             jdbc.update("""
                     INSERT INTO notifications
-                        (id, user_id, event_id, notification_type, title, body, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                        (id, user_id, event_id, notification_type, title, body, created_at, is_read)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     notification.getId(),
                     notification.getUserId(),
@@ -54,7 +56,8 @@ public class NotificationRepository {
                     notification.getType().name(),
                     notification.getTitle(),
                     notification.getBody(),
-                    Timestamp.from(notification.getCreatedAt()));
+                    Timestamp.from(notification.getCreatedAt()),
+                    notification.isRead());
         }
         return notification;
     }
@@ -68,5 +71,10 @@ public class NotificationRepository {
 
     public List<NotificationMessage> findAll() {
         return jdbc.query("SELECT * FROM notifications ORDER BY created_at DESC", ROW_MAPPER);
+    }
+
+    public int markRead(UUID notificationId, UUID userId) {
+        return jdbc.update("UPDATE notifications SET is_read = TRUE WHERE id = ? AND user_id = ? AND is_read = FALSE",
+                notificationId, userId);
     }
 }

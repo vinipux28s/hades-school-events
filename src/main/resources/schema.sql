@@ -61,11 +61,14 @@ CREATE TABLE IF NOT EXISTS notifications (
     title VARCHAR(200) NOT NULL,
     body VARCHAR(1000) NOT NULL,
     created_at TIMESTAMP NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT fk_notifications_user
         FOREIGN KEY (user_id) REFERENCES app_users(id),
     CONSTRAINT fk_notifications_event
         FOREIGN KEY (event_id) REFERENCES school_events(id)
 );
+
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS is_read BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_notifications_user
     ON notifications(user_id);

@@ -11,6 +11,7 @@ public class NotificationMessage {
     private String title = "";
     private String body = "";
     private Instant createdAt = Instant.now();
+    private boolean read;
 
     public UUID getId() {
         return id;
@@ -67,4 +68,8 @@ public class NotificationMessage {
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
     }
+
+    public boolean isRead() { return read; }
+
+    public void setRead(boolean read) { this.read = read; }
 }
