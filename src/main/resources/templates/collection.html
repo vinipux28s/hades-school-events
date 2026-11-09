@@ -1,0 +1,32 @@
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title th:text="${collectionName} + ' - Hades'">Collection</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
+<header class="topbar">
+    <div><h1 th:text="${collectionName}">Collection</h1></div>
+    <div class="account-bar"><a class="button secondary" th:href="@{/favorites}">Favorites</a></div>
+</header>
+<main class="layout">
+    <section class="panel wide">
+        <div class="empty" th:if="${events.isEmpty()}">This collection is empty.</div>
+        <table>
+            <tr><th>Title</th><th>Category</th><th>Status</th><th>Actions</th></tr>
+            <tr th:each="event : ${events}">
+                <td><a th:href="@{/events/{id}(id=${event.id})}" th:text="${event.title}">Event</a></td>
+                <td th:text="${event.category}">Category</td>
+                <td th:text="${event.status}">Status</td>
+                <td>
+                    <form method="post" th:attr="action=@{/collections/{cid}/items/{eid}/remove(cid=${cid},eid=${event.id})}">
+                        <button type="submit" class="button secondary">Remove</button>
+                    </form>
+                </td>
+            </tr>
+        </table>
+    </section>
+</main>
+</body>
+</html>

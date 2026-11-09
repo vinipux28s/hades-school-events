@@ -19,6 +19,10 @@ public class SchoolEvent {
     private EventStatus status = EventStatus.DRAFT;
     private Instant createdAt = Instant.now();
     private Instant updatedAt = Instant.now();
+    private long lockVersion = 0;
+    private Instant deletedAt;
+    private UUID deletedBy;
+    private Instant reminderSentAt;
 
     public UUID getId() {
         return id;
@@ -122,5 +126,37 @@ public class SchoolEvent {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public long getLockVersion() {
+        return lockVersion;
+    }
+
+    public void setLockVersion(long lockVersion) {
+        this.lockVersion = lockVersion;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(Instant deletedAt) {
+        this.deletedAt = deletedAt;
+    }
+
+    public UUID getDeletedBy() {
+        return deletedBy;
+    }
+
+    public void setDeletedBy(UUID deletedBy) {
+        this.deletedBy = deletedBy;
+    }
+
+    public Instant getReminderSentAt() {
+        return reminderSentAt;
+    }
+
+    public void setReminderSentAt(Instant reminderSentAt) {
+        this.reminderSentAt = reminderSentAt;
     }
 }

@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title th:text="${view.event.title + ' - Hades'}">Event - Hades</title>
     <link rel="stylesheet" th:href="@{/styles.css}">
 </head>
-<body>
+<body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
 <header class="topbar">
     <div>
         <a class="back-link" th:href="@{/}">Back to events</a>

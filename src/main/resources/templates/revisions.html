@@ -1,0 +1,36 @@
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title>Revisions - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
+<header class="topbar">
+    <div><h1>Revisions</h1></div>
+    <div class="account-bar">
+        <a class="button secondary" th:href="@{/events/{id}(id=${eventId})}">Back to event</a>
+    </div>
+</header>
+<main class="layout">
+    <section class="panel wide">
+        <div class="empty" th:if="${revisions.isEmpty()}">No revisions yet.</div>
+        <table>
+            <tr><th>#</th><th>When</th><th>By</th><th>Note</th><th>Snapshot</th><th>Action</th></tr>
+            <tr th:each="revision : ${revisions}">
+                <td th:text="${revision.revisionNumber}">1</td>
+                <td th:text="${#temporals.format(revision.createdAt.atZone(java.time.ZoneId.systemDefault()), 'yyyy-MM-dd HH:mm')}">time</td>
+                <td th:text="${revision.changedByName}">user</td>
+                <td th:text="${revision.note}">note</td>
+                <td><code th:text="${revision.snapshot}">snapshot</code></td>
+                <td>
+                    <form method="post" th:action="@{/events/{id}/revisions/{rid}/restore(id=${eventId},rid=${revision.id})}">
+                        <button type="submit">Rollback</button>
+                    </form>
+                </td>
+            </tr>
+        </table>
+    </section>
+</main>
+</body>
+</html>

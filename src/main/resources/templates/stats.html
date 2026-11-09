@@ -1,0 +1,127 @@
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title>Statistics - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
+<header class="topbar">
+    <div><h1>Statistics dashboard</h1></div>
+    <div class="account-bar"><a class="button secondary" th:href="@{/}">Back to events</a></div>
+</header>
+<main class="layout">
+    <section class="panel wide">
+        <form method="get" action="/stats" class="filters">
+            <label>From <input type="date" name="from" th:value="${from}"></label>
+            <label>To <input type="date" name="to" th:value="${to}"></label>
+            <button type="submit">Apply period</button>
+        </form>
+
+        <div class="grid">
+            <article class="card">
+                <h2 th:text="${stats.totalEvents}">0</h2>
+                <p class="eyebrow">Events in the period</p>
+            </article>
+            <article class="card">
+                <h2 th:text="${stats.confirmedRegistrations}">0</h2>
+                <p class="eyebrow">Confirmed registrations</p>
+            </article>
+            <article class="card">
+                <h2 th:text="${stats.waitlistedRegistrations}">0</h2>
+                <p class="eyebrow">Waitlisted</p>
+            </article>
+            <article class="card">
+                <h2 th:text="${#numbers.formatDecimal(stats.revenue, 1, 2) + ' BGN'}">0 BGN</h2>
+                <p class="eyebrow">Collected revenue</p>
+            </article>
+        </div>
+
+        <h2>Events by status</h2>
+        <table>
+            <tr><th>Status</th><th>Count</th></tr>
+            <tr th:each="row : ${stats.byStatus}">
+                <td th:text="${row.status}">STATUS</td>
+                <td th:text="${row.count}">0</td>
+            </tr>
+        </table>
+
+        <div class="charts">
+            <article class="chart-card">
+                <h2>Status distribution</h2>
+                <canvas id="statusChart" height="220"></canvas>
+            </article>
+            <article class="chart-card">
+                <h2>Activity by month</h2>
+                <canvas id="periodChart" height="220"></canvas>
+            </article>
+            <article class="chart-card">
+                <h2>Events by category</h2>
+                <canvas id="categoryChart" height="220"></canvas>
+            </article>
+        </div>
+
+        <h2>Breakdown by category</h2>
+        <table>
+            <tr><th>Category</th><th>Events</th><th>Confirmed + attended registrations</th></tr>
+            <tr th:each="row : ${stats.byCategory}">
+                <td th:text="${row.category}">Category</td>
+                <td th:text="${row.events}">0</td>
+                <td th:text="${row.registrations}">0</td>
+            </tr>
+        </table>
+
+        <h2>Breakdown by period</h2>
+        <table>
+            <tr><th>Month</th><th>Events</th><th>Confirmed + attended registrations</th></tr>
+            <tr th:each="row : ${stats.byPeriod}">
+                <td th:text="${row.period}">2026-01</td>
+                <td th:text="${row.events}">0</td>
+                <td th:text="${row.registrations}">0</td>
+            </tr>
+        </table>
+    </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script th:inline="javascript">
+    const statusLabels = /*[[${stats.byStatus.![status]}]]*/ [];
+    const statusCounts = /*[[${stats.byStatus.![count]}]]*/ [];
+    const categoryLabels = /*[[${stats.byCategory.![category]}]]*/ [];
+    const categoryEvents = /*[[${stats.byCategory.![events]}]]*/ [];
+    const periodLabels = /*[[${stats.byPeriod.![period]}]]*/ [];
+    const periodEvents = /*[[${stats.byPeriod.![events]}]]*/ [];
+    const periodRegistrations = /*[[${stats.byPeriod.![registrations]}]]*/ [];
+    const palette = ["#1f6feb", "#13795b", "#9a6700", "#b42318", "#6f42c1", "#0f766e", "#c2410c"];
+
+    if (window.Chart) {
+        new Chart(document.getElementById("statusChart"), {
+            type: "doughnut",
+            data: {
+                labels: statusLabels,
+                datasets: [{ data: statusCounts, backgroundColor: palette }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+        new Chart(document.getElementById("periodChart"), {
+            type: "line",
+            data: {
+                labels: periodLabels,
+                datasets: [
+                    { label: "Events", data: periodEvents, borderColor: "#1f6feb", tension: 0.3 },
+                    { label: "Registrations", data: periodRegistrations, borderColor: "#13795b", tension: 0.3 }
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+        new Chart(document.getElementById("categoryChart"), {
+            type: "bar",
+            data: {
+                labels: categoryLabels,
+                datasets: [{ label: "Events", data: categoryEvents, backgroundColor: "#1f6feb" }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+    }
+</script>
+</body>
+</html>

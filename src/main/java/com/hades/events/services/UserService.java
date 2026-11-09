@@ -13,7 +13,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class UserService {
     private static final String SEEDED_PASSWORD = "password";
-    private static final EnumSet<UserRole> MANAGED_ROLES = EnumSet.of(UserRole.ADMIN, UserRole.VET, UserRole.RECEPTION);
+    private static final EnumSet<UserRole> MANAGED_ROLES = EnumSet.of(
+            UserRole.ADMIN, UserRole.EDITOR, UserRole.USER, UserRole.VET, UserRole.RECEPTION);
 
     private final UserRepository userRepository;
     private final PasswordService passwordService;
@@ -152,11 +153,11 @@ public class UserService {
     }
 
     public List<AppUser> students() {
-        return userRepository.findByRole(UserRole.STUDENT);
+        return userRepository.findByRoles(UserRole.STUDENT, UserRole.USER);
     }
 
     public List<AppUser> eventManagers() {
-        return userRepository.findByRoles(UserRole.ORGANIZER, UserRole.SUPER_ADMIN, UserRole.ADMIN);
+        return userRepository.findByRoles(UserRole.EDITOR, UserRole.ORGANIZER, UserRole.SUPER_ADMIN, UserRole.ADMIN);
     }
 
     public List<UserRole> managedRoles() {

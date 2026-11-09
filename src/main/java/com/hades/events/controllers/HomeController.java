@@ -19,6 +19,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 
 @Controller
 public class HomeController {
@@ -27,6 +28,9 @@ public class HomeController {
     private final RegistrationService registrationService;
     private final NotificationService notificationService;
     private final OnlineMeetingService onlineMeetingService;
+    private final com.hades.events.services.CommentService commentService;
+    private final com.hades.events.services.AttachmentService attachmentService;
+    private final com.hades.events.services.FavoritesService favoritesService;
     private final CurrentUser currentUser;
 
     public HomeController(
@@ -35,12 +39,18 @@ public class HomeController {
             RegistrationService registrationService,
             NotificationService notificationService,
             OnlineMeetingService onlineMeetingService,
+            com.hades.events.services.CommentService commentService,
+            com.hades.events.services.AttachmentService attachmentService,
+            com.hades.events.services.FavoritesService favoritesService,
             CurrentUser currentUser) {
         this.userService = userService;
         this.eventService = eventService;
         this.registrationService = registrationService;
         this.notificationService = notificationService;
         this.onlineMeetingService = onlineMeetingService;
+        this.commentService = commentService;
+        this.attachmentService = attachmentService;
+        this.favoritesService = favoritesService;
         this.currentUser = currentUser;
     }
 
@@ -68,6 +78,7 @@ public class HomeController {
     @GetMapping("/events/{id}")
     public String eventDetails(
             @PathVariable UUID id,
+            @RequestParam(name = "commentsPage", defaultValue = "0") int commentsPage,
             HttpSession session,
             Model model) {
         AppUser user = currentUser.get(session).orElse(null);
@@ -79,6 +90,15 @@ public class HomeController {
         model.addAttribute("registrations", registrationService.forEventView(id));
         model.addAttribute("meeting", onlineMeetingService.findForEvent(id).orElse(null));
         model.addAttribute("canCreateOnlineMeeting", userService.isAdmin(user));
+        model.addAttribute("comments", commentService.list(id, commentsPage, 10));
+        try {
+            model.addAttribute("attachments", attachmentService.forEvent(id));
+        } catch (RuntimeException exception) {
+            model.addAttribute("attachments", List.of());
+        }
+        model.addAttribute("eventFavorite", favoritesService.isFavorite(user, id));
+        com.hades.events.models.EventForm editForm = new com.hades.events.models.EventForm();
+        model.addAttribute("editForm", editForm);
         return "event";
     }
 
@@ -91,7 +111,8 @@ public class HomeController {
         model.addAttribute("managers", managers);
         model.addAttribute("currentUser", currentUser);
         model.addAttribute("canManageUsers", userService.isAdmin(currentUser));
-        model.addAttribute("canManageEvents", currentUser.getRole().name().equals("ORGANIZER")
+        model.addAttribute("canManageEvents", currentUser.getRole().name().equals("EDITOR")
+                || currentUser.getRole().name().equals("ORGANIZER")
                 || currentUser.getRole().name().equals("SUPER_ADMIN")
                 || currentUser.getRole().name().equals("ADMIN"));
         model.addAttribute("eventForm", form);

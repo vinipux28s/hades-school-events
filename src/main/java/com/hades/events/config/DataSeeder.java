@@ -24,6 +24,8 @@ public class DataSeeder {
         return args -> {
             AppUser admin = userService.createSeedUser("Hades Admin", "admin@hades.local", UserRole.ADMIN);
             AppUser organizer = userService.createSeedUser("Mira Organizer", "mira@school.local", UserRole.ORGANIZER);
+            userService.createSeedUser("Eva Editor", "editor@school.local", UserRole.EDITOR);
+            AppUser regular = userService.createSeedUser("Uma User", "user@student.local", UserRole.USER);
             AppUser alex = userService.createSeedUser("Alex Student", "alex@student.local", UserRole.STUDENT);
             AppUser bo = userService.createSeedUser("Bo Student", "bo@student.local", UserRole.STUDENT);
             AppUser chris = userService.createSeedUser("Chris Student", "chris@student.local", UserRole.STUDENT);
@@ -97,7 +99,7 @@ public class DataSeeder {
             var twelveMonthDemo = seedEvent(eventService, twelveMonthReportEvent);
 
             registerIfNeeded(registrationService, roboticsEvent, alex, bo, chris);
-            registerIfNeeded(registrationService, debateEvent, alex, dana);
+            registerIfNeeded(registrationService, debateEvent, alex, dana, regular);
             registerIfNeeded(registrationService, currentDemo, alex, bo, dana, eli);
             registerIfNeeded(registrationService, sixMonthDemo, alex, bo, chris);
             registerIfNeeded(registrationService, twelveMonthDemo, eli);

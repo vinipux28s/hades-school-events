@@ -1,0 +1,38 @@
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title>Import events - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
+<header class="topbar">
+    <div><h1>Import events</h1></div>
+    <div class="account-bar"><a class="button secondary" th:href="@{/}">Back to events</a></div>
+</header>
+<main class="layout">
+    <section class="panel wide">
+        <p class="eyebrow">CSV columns: Title;Category;Location;Capacity;TicketPrice;StartsAt;EndsAt (dates MUST use ISO yyyy-MM-ddTHH:mm)</p>
+        <div th:if="${error}" class="flash error" th:text="${error}"></div>
+        <form method="post" th:action="@{/events/import}" enctype="multipart/form-data" th:object="${report == null ? new Object() : null}">
+            <input type="file" name="file" accept=".csv,.xlsx" required>
+            <button type="submit" name="mode" value="preview">Preview rows</button>
+            <button type="submit" name="mode" value="commit">Commit import</button>
+        </form>
+
+        <div th:if="${report != null}">
+            <h2 th:text="'Row report (mode: ' + ${mode} + ')'">Row report</h2>
+            <p th:text="'Rows: ' + ${report.totalRows} + ', valid: ' + ${report.validRows}">Rows</p>
+            <table>
+                <tr><th>Line</th><th>Result</th><th>Message</th></tr>
+                <tr th:each="row : ${report.rows}" th:classappend="${row.valid} ? 'ok-row' : 'error-row'">
+                    <td th:text="${row.line}">1</td>
+                    <td th:text="${row.valid} ? 'valid' : 'invalid'">valid</td>
+                    <td th:text="${row.message}">message</td>
+                </tr>
+            </table>
+        </div>
+    </section>
+</main>
+</body>
+</html>

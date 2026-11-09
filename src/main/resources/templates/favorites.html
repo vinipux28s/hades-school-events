@@ -1,0 +1,46 @@
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title>Favorites - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
+<header class="topbar">
+    <div><h1>Favorites and collections</h1></div>
+    <div class="account-bar"><a class="button secondary" th:href="@{/}">Back to events</a></div>
+</header>
+<main class="layout">
+    <section class="panel">
+        <h2>My favorites</h2>
+        <div class="empty" th:if="${events.isEmpty()}">No favorites yet.</div>
+        <div class="grid" th:unless="${events.isEmpty()}">
+            <article class="card" th:each="event : ${events}">
+                <h3><a th:href="@{/events/{id}(id=${event.id})}" th:text="${event.title}">Event</a></h3>
+                <span class="badge" th:text="${event.status}">STATUS</span>
+                <form method="post" th:action="@{/collections}">
+                    <input type="text" name="name" placeholder="New collection name" required>
+                    <button type="submit" class="button secondary">Create collection</button>
+                </form>
+                <form method="post" th:attr="action=@{/collection-add(id=${event.id})}">
+                    <select name="collectionId">
+                        <option th:each="collection : ${collections}" th:value="${collection.id}" th:text="${collection.name}">Collection</option>
+                    </select>
+                    <button type="submit" class="button secondary">Add to collection</button>
+                </form>
+            </article>
+        </div>
+    </section>
+    <section class="panel">
+        <h2>My collections</h2>
+        <div class="empty" th:if="${collections.isEmpty()}">No collections yet.</div>
+        <ul>
+            <li th:each="collection : ${collections}">
+                <a th:href="@{/collections/{id}(id=${collection.id})}" th:text="${collection.name}">Collection</a>
+                <span th:text="${' (' + collection.itemCount + ' items)'}"></span>
+            </li>
+        </ul>
+    </section>
+</main>
+</body>
+</html>

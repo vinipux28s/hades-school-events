@@ -1,0 +1,44 @@
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title>Preferences - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body th:classappend="${preferences.theme == 'dark'} ? 'theme-dark'">
+<header class="topbar">
+    <div><h1>My preferences</h1></div>
+    <div class="account-bar"><a class="button secondary" th:href="@{/}">Back to events</a></div>
+</header>
+<main class="layout">
+    <section class="panel">
+        <form method="post" th:action="@{/preferences}" class="form-grid">
+            <label>Theme
+                <select name="theme">
+                    <option value="light" th:selected="${preferences.theme == 'light'}">Light</option>
+                    <option value="dark" th:selected="${preferences.theme == 'dark'}">Dark</option>
+                </select>
+            </label>
+            <label>Language
+                <select name="locale">
+                    <option value="en" th:selected="${preferences.locale == 'en'}">English</option>
+                    <option value="bg" th:selected="${preferences.locale == 'bg'}">Български</option>
+                </select>
+            </label>
+            <label>Items per page
+                <input type="number" name="pageSize" min="1" max="100" th:value="${preferences.pageSize}" required>
+            </label>
+            <label>Notification channel
+                <select name="channel">
+                    <option value="IN_APP" th:selected="${preferences.preferredNotificationChannel == 'IN_APP'}">In app only</option>
+                    <option value="EMAIL" th:selected="${preferences.preferredNotificationChannel == 'EMAIL'}">Email</option>
+                    <option value="NONE" th:selected="${preferences.preferredNotificationChannel == 'NONE'}">None</option>
+                </select>
+            </label>
+            <button type="submit">Save preferences</button>
+        </form>
+        <p class="eyebrow" th:text="'Current page size: ' + ${preferences.pageSize} + ' / theme: ' + ${prefTheme}">Current</p>
+    </section>
+</main>
+</body>
+</html>

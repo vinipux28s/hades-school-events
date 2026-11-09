@@ -1,5 +1,5 @@
-<!doctype html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,7 +7,7 @@
     <link rel="stylesheet" th:href="@{/styles.css}">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 </head>
-<body>
+<body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
 <form th:action="@{/filter}" th:object="${eventForm}" method="get">
     <input type="datetime-local" name="startRange" class="datetime-picker" placeholder="Select Start Date & Time">
     <input type="datetime-local" name="endRange" class="datetime-picker" placeholder="Select End Date & Time">

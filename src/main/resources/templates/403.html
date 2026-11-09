@@ -1,0 +1,15 @@
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title>403 - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body th:class="${prefTheme} == 'dark' ? 'theme-dark' : 'theme-light'" class="theme-light">
+<section class="panel">
+    <h1>Access denied</h1>
+    <p class="flash error">You do not have permission to perform this action.</p>
+    <a class="button secondary" th:href="@{/}">Back to events</a>
+</section>
+</body>
+</html>

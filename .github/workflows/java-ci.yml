@@ -1,0 +1,38 @@
+name: 'Java Backend CI (school-events-java)'
+
+on:
+  push:
+    branches: ["main", "**"]
+    paths:
+      - 'pom.xml'
+      - 'src/**'
+      - '.github/workflows/java-ci.yml'
+  pull_request:
+    paths:
+      - 'pom.xml'
+      - 'src/**'
+      - '.github/workflows/java-ci.yml'
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Build and run integration tests
+        run: mvn -B --no-transfer-progress test
+
+      - name: Archive test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports

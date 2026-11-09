@@ -1,0 +1,64 @@
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title>Search events - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
+<header class="topbar">
+    <div><h1>Search events</h1></div>
+    <div class="account-bar">
+        <a class="button secondary" th:href="@{/}">Home</a>
+        <a class="button secondary" th:href="@{/events/export(q=${q},category=${category},status=${status})}">Export CSV</a>
+        <a class="button secondary" th:href="@{/events/export(format=xlsx,q=${q},category=${category},status=${status})}">Export XLSX</a>
+    </div>
+</header>
+<main class="layout">
+    <section class="panel wide">
+        <form method="get" action="/events/search" class="filters">
+            <input type="text" name="q" placeholder="Search in title, description, location" th:value="${q}">
+            <input type="text" name="category" placeholder="Category" th:value="${category}">
+            <select name="status">
+                <option value="" th:selected="${status == ''}">Any status</option>
+                <option value="DRAFT" th:selected="${status == 'DRAFT'}">Draft</option>
+                <option value="REVIEW" th:selected="${status == 'REVIEW'}">Under review</option>
+                <option value="PUBLISHED" th:selected="${status == 'PUBLISHED'}">Published</option>
+                <option value="REJECTED" th:selected="${status == 'REJECTED'}">Rejected</option>
+                <option value="CANCELLED" th:selected="${status == 'CANCELLED'}">Cancelled</option>
+            </select>
+            <input type="datetime-local" name="from" th:value="${from}">
+            <input type="datetime-local" name="to" th:value="${to}">
+            <select name="sort">
+                <option value="starts_at" th:selected="${sort == 'starts_at'}">Starts at</option>
+                <option value="title" th:selected="${sort == 'title'}">Title</option>
+                <option value="category" th:selected="${sort == 'category'}">Category</option>
+                <option value="status" th:selected="${sort == 'status'}">Status</option>
+                <option value="location" th:selected="${sort == 'location'}">Location</option>
+            </select>
+            <select name="dir">
+                <option value="asc" th:selected="${dir == 'asc'}">ascending</option>
+                <option value="desc" th:selected="${dir == 'desc'}">descending</option>
+            </select>
+            <button type="submit">Search</button>
+        </form>
+
+        <p class="eyebrow" th:text="${result.totalItems} + ' matching events'">0 matching events</p>
+        <div class="grid">
+            <article class="card" th:each="event : ${result.items}">
+                <h3><a th:href="@{/events/{id}(id=${event.id})}" th:text="${event.title}">Event</a></h3>
+                <span class="badge" th:text="${event.status}">STATUS</span>
+                <p th:text="${event.category + ' - ' + event.location}">Category</p>
+                <p th:text="${#temporals.format(event.startsAt, 'yyyy-MM-dd HH:mm')}">Date</p>
+            </article>
+        </div>
+
+        <nav class="pagination">
+            <a th:if="${result.hasPrevious()}" th:href="@{/events/search(q=${q},category=${category},status=${status},sort=${sort},dir=${dir},page=${result.page - 1},size=${result.size})}">Prev</a>
+            <span th:text="${result.page + 1} + ' / ' + ${result.totalPages}">1 / 1</span>
+            <a th:if="${result.hasNext()}" th:href="@{/events/search(q=${q},category=${category},status=${status},sort=${sort},dir=${dir},page=${result.page + 1},size=${result.size})}">Next</a>
+        </nav>
+    </section>
+</main>
+</body>
+</html>

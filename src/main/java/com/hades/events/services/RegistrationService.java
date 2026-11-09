@@ -11,7 +11,9 @@ import com.hades.events.repositories.RegistrationRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class RegistrationService {
@@ -31,8 +33,11 @@ public class RegistrationService {
         this.notificationService = notificationService;
     }
 
+    @CacheEvict(cacheNames = "eventViews", allEntries = true)
+    @Transactional
     public synchronized Registration register(UUID eventId, UUID userId) {
-        if (userService.get(userId).getRole() != UserRole.STUDENT) {
+        UserRole role = userService.get(userId).getRole();
+        if (role != UserRole.STUDENT && role != UserRole.USER) {
             throw new IllegalStateException("Only students can register for events.");
         }
         SchoolEvent event = eventRepository.findById(eventId)
@@ -40,6 +45,9 @@ public class RegistrationService {
 
         if (event.getStatus() != EventStatus.PUBLISHED) {
             throw new IllegalStateException("Only published events accept registrations.");
+        }
+        if (event.getDeletedAt() != null) {
+            throw new IllegalStateException("Deleted events do not accept registrations.");
         }
 
         registrationRepository.findActiveByUserAndEvent(userId, eventId)
@@ -75,6 +83,8 @@ public class RegistrationService {
         return registrationRepository.save(registration);
     }
 
+    @CacheEvict(cacheNames = "eventViews", allEntries = true)
+    @Transactional
     public synchronized void cancel(UUID registrationId, UUID userId) {
         Registration registration = registrationRepository.findById(registrationId)
                 .orElseThrow(() -> new IllegalArgumentException("Registration not found."));

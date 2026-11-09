@@ -780,3 +780,55 @@ textarea {
         margin-top: 24px;
     }
 }
+
+/* Task 11 - dashboard charts */
+.charts {
+    display: grid;
+    gap: 18px;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    margin: 24px 0;
+}
+
+.chart-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px;
+}
+
+.chart-card canvas {
+    max-height: 240px;
+    width: 100% !important;
+}
+
+/* Task 14 - persisted dark theme */
+body.theme-dark {
+    --bg: #0b1120;
+    --panel: #111a2b;
+    --text: #e6edf7;
+    --muted: #9aa8bd;
+    --line: #243147;
+    --primary: #66a3ff;
+    --success: #4ade80;
+    --danger: #f87171;
+    --warning: #fbbf24;
+}
+
+body.theme-dark .topbar {
+    background: #060b16;
+}
+
+body.theme-dark input,
+body.theme-dark textarea,
+body.theme-dark select,
+body.theme-dark table {
+    background: var(--panel);
+    color: var(--text);
+}
+
+body.theme-dark .event-card,
+body.theme-dark .card,
+body.theme-dark .panel {
+    background: var(--panel);
+    border-color: var(--line);
+}

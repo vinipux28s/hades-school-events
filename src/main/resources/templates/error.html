@@ -1,0 +1,15 @@
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title>Error - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body th:class="${prefTheme} == 'dark' ? 'theme-dark' : 'theme-light'">
+<section class="panel">
+    <h1 th:text="'Error ' + (${status} == null ? 500 : ${status})">Error 500</h1>
+    <p class="flash error" th:text="${message}">Something went wrong.</p>
+    <a class="button secondary" th:href="@{/}">Back</a>
+</section>
+</body>
+</html>

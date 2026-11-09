@@ -1,0 +1,35 @@
+﻿<!doctype html>
+<html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title>Trash - Hades</title>
+    <link rel="stylesheet" th:href="@{/styles.css}">
+</head>
+<body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
+<header class="topbar">
+    <div><h1>Trash</h1></div>
+    <div class="account-bar"><a class="button secondary" th:href="@{/}">Back to events</a></div>
+</header>
+<main class="layout">
+    <section class="panel wide">
+        <div class="empty" th:if="${events.isEmpty()}">The trash is empty.</div>
+        <table>
+            <tr><th>Title</th><th>Status</th><th>Deleted</th><th>Actions</th></tr>
+            <tr th:each="event : ${events}">
+                <td th:text="${event.title}">Title</td>
+                <td th:text="${event.status}">Status</td>
+                <td th:text="${event.deletedAt != null}">deleted</td>
+                <td>
+                    <form method="post" th:action="@{/events/{id}/restore(id=${event.id})}" style="display:inline">
+                        <button type="submit">Restore</button>
+                    </form>
+                    <form method="post" th:action="@{/events/{id}/purge(id=${event.id})}" style="display:inline">
+                        <button class="button secondary" type="submit">Delete forever</button>
+                    </form>
+                </td>
+            </tr>
+        </table>
+    </section>
+</main>
+</body>
+</html>
