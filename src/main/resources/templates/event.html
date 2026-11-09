@@ -93,6 +93,35 @@
                 </script>
             </div>
         </section>
+
+        <section class="attachment-section">
+            <p class="eyebrow">Event resources</p>
+            <h2>Files</h2>
+            <p class="empty" th:if="${attachments.isEmpty()}">No files attached to this event.</p>
+            <div class="file-list" th:if="${!attachments.isEmpty()}">
+                <article class="file-row" th:each="attachment : ${attachments}">
+                    <div class="file-description">
+                        <a th:href="@{/events/{eventId}/attachments/{attachmentId}/download(eventId=${view.event.id},attachmentId=${attachment.id})}"
+                           th:text="${attachment.originalName}">event-file.pdf</a>
+                        <span th:text="${attachment.contentType + ' - ' + attachment.sizeBytes + ' bytes'}">application/pdf - 0 bytes</span>
+                    </div>
+                    <form method="post"
+                          th:if="${canManageUsers or attachment.uploaderId == currentUser.id}"
+                          th:action="@{/events/{eventId}/attachments/{attachmentId}/delete(eventId=${view.event.id},attachmentId=${attachment.id})}">
+                        <button class="secondary" type="submit">Remove</button>
+                    </form>
+                </article>
+            </div>
+            <form method="post" enctype="multipart/form-data" class="file-upload"
+                  th:if="${canManageThisEvent}"
+                  th:action="@{/events/{eventId}/attachments(eventId=${view.event.id})}">
+                <label>Choose a file
+                    <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.xlsx,.docx,.zip" required>
+                </label>
+                <p class="muted">PDF, images, text, spreadsheets, documents, or ZIP. Maximum 2 MB.</p>
+                <button type="submit">Upload file</button>
+            </form>
+        </section>
     </section>
 
     <aside class="stack">

@@ -17,6 +17,9 @@
     </div>
     <div class="account-bar">
         <span th:text="${currentUser.displayName + ' - ' + currentUser.role}">User</span>
+        <a class="button secondary" th:href="@{/events/search}">Search events</a>
+        <a class="button secondary" th:href="@{/stats}">Statistics</a>
+        <a class="button secondary" th:if="${canManageUsers}" th:href="@{/audit}">Change history</a>
         <a class="button secondary" th:if="${canManageUsers}" th:href="@{/users}">Потребители</a>
         <a class="button secondary" th:if="${canManageUsers}" th:href="@{/user-analytics}">Анализи</a>
         <a class="button secondary" th:href="@{/reports}">Отчети</a>

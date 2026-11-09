@@ -45,18 +45,8 @@ public class EventSearchService {
         int pageSize = size != null && size > 0 ? size : (preferredSize != null ? preferredSize : 10);
         EventSearchRepository.SearchPage raw = searchRepository.search(
                 query, category, status, effectiveOrganizer, from, to, sort, direction,
-                page == null ? 0 : page, pageSize);
-        if (canSeeAll) {
-            return raw;
-        }
-        List<SchoolEvent> visible = raw.items().stream()
-                .filter(event -> event.getDeletedAt() == null)
-                .filter(event -> switch (event.getStatus()) {
-                    case PUBLISHED, CANCELLED, REJECTED -> true;
-                    default -> viewer != null && viewer.getId().equals(event.getOrganizerId());
-                })
-                .toList();
-        return new EventSearchRepository.SearchPage(visible, raw.totalItems(), raw.page(), raw.size(), raw.totalPages());
+            viewer == null ? null : viewer.getId(), canSeeAll, page == null ? 0 : page, pageSize);
+        return raw;
     }
 
     /** Rows for the export service; same filtering, no paging. */

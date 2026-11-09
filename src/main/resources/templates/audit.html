@@ -2,6 +2,7 @@
 <html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Audit history - Hades</title>
     <link rel="stylesheet" th:href="@{/styles.css}">
 </head>
@@ -12,27 +13,36 @@
 <main class="layout">
     <section class="panel wide">
         <div th:if="${!allowed}" class="flash error">Only administrators can read the audit history.</div>
+        <form method="get" action="/audit" class="filters" th:if="${allowed}">
+            <label>Changed by
+                <select name="actorId">
+                    <option value="">All users</option>
+                    <option th:each="actor : ${users}" th:value="${actor.id}"
+                            th:text="${actor.displayName + ' (' + actor.role + ')'}"
+                            th:selected="${actor.id == actorId}"></option>
+                </select>
+            </label>
+            <label>Record type
+                <input type="text" name="entityType" placeholder="Event, Comment" th:value="${entityType}">
+            </label>
+            <label>From <input type="datetime-local" name="from" th:value="${from}"></label>
+            <label>To <input type="datetime-local" name="to" th:value="${to}"></label>
+            <button type="submit">Filter</button>
+        </form>
         <div th:if="${entries.isEmpty() && allowed}" class="empty">No audit entries for the selected filters.</div>
-        <table th:if="${allowed}">
+        <table class="data-table" th:if="${allowed}">
             <tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>Details</th></tr>
             <tr th:each="entry : ${entries}">
-                <td th:text="${#temporals.format(entry.occurredAt.atZone(java.time.ZoneId.systemDefault()), 'yyyy-MM-dd HH:mm:ss')}">time</td>
+                <td th:text="${#temporals.format(entry.occurredAt.atZone(T(java.time.ZoneId).systemDefault()), 'yyyy-MM-dd HH:mm:ss')}">time</td>
                 <td th:text="${entry.actorName}">actor</td>
                 <td th:text="${entry.action}">action</td>
                 <td>
                     <span th:text="${entry.entityType}">type</span>
                     <span th:if="${entry.entityId != null}" th:text="${entry.entityId}">id</span>
                 </td>
-                <td th:text="${entry.details}">details</td>
+                <td class="audit-details" th:text="${entry.details}">details</td>
             </tr>
         </table>
-        <form method="get" action="/audit" class="filters" th:if="${allowed}">
-            <input type="text" name="actorId" placeholder="actor id (uuid)" th:value="${actorId}">
-            <input type="text" name="entityType" placeholder="entity type" th:value="${entityType}">
-            <label>From <input type="datetime-local" name="from" th:value="${from}"></label>
-            <label>To <input type="datetime-local" name="to" th:value="${to}"></label>
-            <button type="submit">Filter</button>
-        </form>
     </section>
 </main>
 </body>

@@ -116,10 +116,43 @@ class FeatureCoverageTests {
         SchoolEvent event = createPublished("Audit " + suffix(), admin, LocalDateTime.now().plusDays(5));
         eventService.update(admin, event.getId(), formFor(event, "Audit updated " + suffix()), null);
 
-        assertThat(auditService.forAdmin(admin.getId(), null, null, "Event", admin))
-                .anyMatch(entry -> entry.getEntityId().equals(event.getId()));
+        var history = auditService.forAdmin(admin.getId(), null, null, "Event", admin);
+        assertThat(history)
+                .anyMatch(entry -> entry.getEntityId().equals(event.getId())
+                        && entry.getAction().equals("CREATE")
+                        && entry.getDetails().contains("title: (none) -> '" + event.getTitle() + "'"))
+                .anyMatch(entry -> entry.getEntityId().equals(event.getId())
+                        && entry.getAction().equals("UPDATE")
+                        && entry.getDetails().contains("title:")
+                        && entry.getDetails().contains(" -> "));
         assertThatThrownBy(() -> auditService.forAdmin(null, null, null, "Event", student))
                 .isInstanceOf(AccessDeniedAppException.class);
+    }
+
+    @Test
+    void featurePagesAreLinkedOnlyToAuthorizedRoles() throws Exception {
+        String privateDraft = "Private draft " + suffix();
+        createDraft(privateDraft, user(), LocalDateTime.now().plusDays(4));
+        MockHttpSession adminSession = login("admin@hades.local");
+        mockMvc.perform(get("/").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(privateDraft)))
+                .andExpect(content().string(containsString("href=\"/events/search\"")))
+                .andExpect(content().string(containsString("href=\"/stats\"")))
+                .andExpect(content().string(containsString("href=\"/audit\"")));
+        mockMvc.perform(get("/audit").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("name=\"actorId\"")));
+
+        MockHttpSession studentSession = login("alex@student.local");
+        mockMvc.perform(get("/").session(studentSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(privateDraft))))
+                .andExpect(content().string(containsString("href=\"/events/search\"")))
+                .andExpect(content().string(containsString("href=\"/stats\"")))
+                .andExpect(content().string(not(containsString("href=\"/audit\""))));
+        mockMvc.perform(get("/audit").session(studentSession))
+                .andExpect(status().isForbidden());
     }
 
     // 03 - search and filtering
@@ -141,6 +174,23 @@ class FeatureCoverageTests {
         var sorted = searchService.search(admin, null, null, null, null, null, null, null, null, 0, 5, 5);
         assertThat(sorted.items()).isNotEmpty();
     }
+
+        @Test
+        void searchAppliesVisibilityBeforePaginationAndCounting() {
+                AppUser admin = user();
+                AppUser student = student();
+                String title = "Hidden draft " + suffix();
+                createDraft(title, admin, LocalDateTime.now().plusDays(3));
+
+                var studentResults = searchService.search(
+                                student, title, null, null, null, null, null, "title", "asc", 0, 10, 10);
+                var adminResults = searchService.search(
+                                admin, title, null, null, null, null, null, "title", "asc", 0, 10, 10);
+
+                assertThat(studentResults.items()).isEmpty();
+                assertThat(studentResults.totalItems()).isZero();
+                assertThat(adminResults.totalItems()).isEqualTo(1);
+        }
 
     // 04 - notifications
     @Test
@@ -164,6 +214,7 @@ class FeatureCoverageTests {
     @Test
     void attachmentsRejectInvalidFilesAndAnonymousDownloads() throws Exception {
         AppUser admin = user();
+                AppUser student = student();
         SchoolEvent event = createPublished("Files " + suffix(), admin, LocalDateTime.now().plusDays(4));
         MockMultipartFile exe = new MockMultipartFile("file", "virus.exe", "application/octet-stream", new byte[] {1});
         assertThatThrownBy(() -> attachmentService.upload(admin, event.getId(), exe))
@@ -173,12 +224,52 @@ class FeatureCoverageTests {
         var stored = attachmentService.upload(admin, event.getId(), text);
         assertThat(stored.getOriginalName()).isEqualTo("notes.txt");
 
+        MockHttpSession adminSession = login("admin@hades.local");
+        mockMvc.perform(get("/events/" + event.getId()).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("notes.txt")))
+                .andExpect(content().string(containsString("name=\"file\"")));
+
+        MockHttpSession studentSession = login("alex@student.local");
+        mockMvc.perform(get("/events/" + event.getId()).session(studentSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("notes.txt")))
+                .andExpect(content().string(not(containsString("name=\"file\""))));
+
+        SchoolEvent draft = createDraft("Private files " + suffix(), admin, LocalDateTime.now().plusDays(4));
+        MockMultipartFile privateFile = new MockMultipartFile("file", "private.txt", "text/plain", new byte[] {1});
+        var privateAttachment = attachmentService.upload(admin, draft.getId(), privateFile);
+        assertThatThrownBy(() -> attachmentService.openForDownload(student, draft.getId(), privateAttachment.getId()))
+                .isInstanceOf(AccessDeniedAppException.class);
+
         mockMvc.perform(get("/events/" + event.getId() + "/attachments/" + stored.getId() + "/download"))
                 .andExpect(status().isForbidden());
-        MockHttpSession adminSession = login("admin@hades.local");
         mockMvc.perform(get("/events/" + event.getId() + "/attachments/" + stored.getId() + "/download")
                         .session(adminSession))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void searchPreservesDateFiltersAcrossPaginationAndExports() throws Exception {
+        AppUser admin = user();
+        String query = "Date filter " + suffix();
+        LocalDateTime from = LocalDateTime.now().minusHours(1).withSecond(0).withNano(0);
+        LocalDateTime to = LocalDateTime.now().plusDays(5).withSecond(0).withNano(0);
+        createPublished(query + " A", admin, LocalDateTime.now().plusDays(1));
+        createPublished(query + " B", admin, LocalDateTime.now().plusDays(2));
+        java.time.format.DateTimeFormatter formatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
+
+        MvcResult result = mockMvc.perform(get("/events/search")
+                        .param("q", query)
+                        .param("from", from.format(formatter))
+                        .param("to", to.format(formatter))
+                        .param("size", "1")
+                        .session(login("admin@hades.local")))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String html = result.getResponse().getContentAsString();
+        assertThat(html).contains("page=1", "from=", "to=");
     }
 
     // 06 - export

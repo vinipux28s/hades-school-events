@@ -2,6 +2,7 @@
 <html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Statistics - Hades</title>
     <link rel="stylesheet" th:href="@{/styles.css}">
 </head>
@@ -91,7 +92,7 @@
     const periodLabels = /*[[${stats.byPeriod.![period]}]]*/ [];
     const periodEvents = /*[[${stats.byPeriod.![events]}]]*/ [];
     const periodRegistrations = /*[[${stats.byPeriod.![registrations]}]]*/ [];
-    const palette = ["#1f6feb", "#13795b", "#9a6700", "#b42318", "#6f42c1", "#0f766e", "#c2410c"];
+    const palette = ["#17684f", "#efbd54", "#b64e3c", "#66776e", "#2f6955", "#916313", "#20372f"];
 
     if (window.Chart) {
         new Chart(document.getElementById("statusChart"), {
@@ -107,8 +108,8 @@
             data: {
                 labels: periodLabels,
                 datasets: [
-                    { label: "Events", data: periodEvents, borderColor: "#1f6feb", tension: 0.3 },
-                    { label: "Registrations", data: periodRegistrations, borderColor: "#13795b", tension: 0.3 }
+                    { label: "Events", data: periodEvents, borderColor: "#17684f", tension: 0.3 },
+                    { label: "Registrations", data: periodRegistrations, borderColor: "#b64e3c", tension: 0.3 }
                 ]
             },
             options: { responsive: true, maintainAspectRatio: false }
@@ -117,7 +118,7 @@
             type: "bar",
             data: {
                 labels: categoryLabels,
-                datasets: [{ label: "Events", data: categoryEvents, backgroundColor: "#1f6feb" }]
+                datasets: [{ label: "Events", data: categoryEvents, backgroundColor: "#17684f" }]
             },
             options: { responsive: true, maintainAspectRatio: false }
         });

@@ -76,7 +76,7 @@ public class AttachmentController {
         if (user == null) {
             throw new com.hades.events.exceptions.AccessDeniedAppException("Login is required.");
         }
-        return attachmentService.forEvent(eventId);
+        return attachmentService.forEvent(eventId, user);
     }
 
     @GetMapping("/events/{eventId}/attachments/{attachmentId}/download")

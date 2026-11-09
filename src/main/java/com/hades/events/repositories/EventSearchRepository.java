@@ -33,6 +33,8 @@ public class EventSearchRepository {
                              LocalDateTime to,
                              String sort,
                              String direction,
+                             UUID viewerId,
+                             boolean canSeeAll,
                              int page,
                              int size) {
         StringBuilder where = new StringBuilder(" WHERE deleted_at IS NULL ");
@@ -64,6 +66,14 @@ public class EventSearchRepository {
         if (to != null) {
             where.append(" AND starts_at < ? ");
             args.add(Timestamp.valueOf(to));
+        }
+        if (!canSeeAll) {
+            where.append(" AND (UPPER(status) IN ('PUBLISHED', 'CANCELLED', 'REJECTED')");
+            if (viewerId != null) {
+                where.append(" OR organizer_id = ?");
+                args.add(viewerId);
+            }
+            where.append(") ");
         }
 
         String orderBy = sort != null && SORTABLE.contains(sort) ? sort : "starts_at";

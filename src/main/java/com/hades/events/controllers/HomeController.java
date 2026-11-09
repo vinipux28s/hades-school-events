@@ -4,6 +4,7 @@ import com.hades.events.models.AppUser;
 import com.hades.events.models.EventForm;
 import com.hades.events.models.NotificationMessage;
 import com.hades.events.models.SchoolEvent;
+import com.hades.events.services.AccessPolicy;
 import com.hades.events.services.EventService;
 import com.hades.events.services.NotificationService;
 import com.hades.events.services.OnlineMeetingService;
@@ -32,6 +33,7 @@ public class HomeController {
     private final com.hades.events.services.AttachmentService attachmentService;
     private final com.hades.events.services.FavoritesService favoritesService;
     private final CurrentUser currentUser;
+    private final AccessPolicy accessPolicy;
 
     public HomeController(
             UserService userService,
@@ -42,7 +44,8 @@ public class HomeController {
             com.hades.events.services.CommentService commentService,
             com.hades.events.services.AttachmentService attachmentService,
             com.hades.events.services.FavoritesService favoritesService,
-            CurrentUser currentUser) {
+            CurrentUser currentUser,
+            AccessPolicy accessPolicy) {
         this.userService = userService;
         this.eventService = eventService;
         this.registrationService = registrationService;
@@ -52,6 +55,7 @@ public class HomeController {
         this.attachmentService = attachmentService;
         this.favoritesService = favoritesService;
         this.currentUser = currentUser;
+        this.accessPolicy = accessPolicy;
     }
 
     @GetMapping("/")
@@ -61,7 +65,9 @@ public class HomeController {
             return "redirect:/login";
         }
         addSharedModel(model, user);
-        model.addAttribute("eventViews", eventService.listViews());
+        model.addAttribute("eventViews", eventService.listViews().stream()
+            .filter(view -> accessPolicy.canViewEvent(user, view.event()))
+            .toList());
         model.addAttribute("registrations", registrationService.forUserView(user.getId()));
         List<NotificationMessage> notifications = notificationService.forUser(user.getId());
         model.addAttribute("notifications", notifications);
@@ -86,13 +92,16 @@ public class HomeController {
             return "redirect:/login";
         }
         addSharedModel(model, user);
-        model.addAttribute("view", eventService.view(id));
+        EventService.EventView view = eventService.view(id);
+        accessPolicy.requireViewableEvent(user, id);
+        model.addAttribute("view", view);
+        model.addAttribute("canManageThisEvent", accessPolicy.canEditEvent(user, view.event()));
         model.addAttribute("registrations", registrationService.forEventView(id));
         model.addAttribute("meeting", onlineMeetingService.findForEvent(id).orElse(null));
         model.addAttribute("canCreateOnlineMeeting", userService.isAdmin(user));
         model.addAttribute("comments", commentService.list(id, commentsPage, 10));
         try {
-            model.addAttribute("attachments", attachmentService.forEvent(id));
+            model.addAttribute("attachments", attachmentService.forEvent(id, user));
         } catch (RuntimeException exception) {
             model.addAttribute("attachments", List.of());
         }

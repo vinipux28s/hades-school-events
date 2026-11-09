@@ -2,6 +2,7 @@
 <html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Search events - Hades</title>
     <link rel="stylesheet" th:href="@{/styles.css}">
 </head>
@@ -10,36 +11,50 @@
     <div><h1>Search events</h1></div>
     <div class="account-bar">
         <a class="button secondary" th:href="@{/}">Home</a>
-        <a class="button secondary" th:href="@{/events/export(q=${q},category=${category},status=${status})}">Export CSV</a>
-        <a class="button secondary" th:href="@{/events/export(format=xlsx,q=${q},category=${category},status=${status})}">Export XLSX</a>
+        <a class="button secondary" th:href="@{/events/export(q=${q},category=${category},status=${status},from=${from},to=${to})}">Export CSV</a>
+        <a class="button secondary" th:href="@{/events/export(format=xlsx,q=${q},category=${category},status=${status},from=${from},to=${to})}">Export XLSX</a>
     </div>
 </header>
 <main class="layout">
     <section class="panel wide">
         <form method="get" action="/events/search" class="filters">
-            <input type="text" name="q" placeholder="Search in title, description, location" th:value="${q}">
-            <input type="text" name="category" placeholder="Category" th:value="${category}">
-            <select name="status">
-                <option value="" th:selected="${status == ''}">Any status</option>
-                <option value="DRAFT" th:selected="${status == 'DRAFT'}">Draft</option>
-                <option value="REVIEW" th:selected="${status == 'REVIEW'}">Under review</option>
-                <option value="PUBLISHED" th:selected="${status == 'PUBLISHED'}">Published</option>
-                <option value="REJECTED" th:selected="${status == 'REJECTED'}">Rejected</option>
-                <option value="CANCELLED" th:selected="${status == 'CANCELLED'}">Cancelled</option>
-            </select>
-            <input type="datetime-local" name="from" th:value="${from}">
-            <input type="datetime-local" name="to" th:value="${to}">
-            <select name="sort">
-                <option value="starts_at" th:selected="${sort == 'starts_at'}">Starts at</option>
-                <option value="title" th:selected="${sort == 'title'}">Title</option>
-                <option value="category" th:selected="${sort == 'category'}">Category</option>
-                <option value="status" th:selected="${sort == 'status'}">Status</option>
-                <option value="location" th:selected="${sort == 'location'}">Location</option>
-            </select>
-            <select name="dir">
-                <option value="asc" th:selected="${dir == 'asc'}">ascending</option>
-                <option value="desc" th:selected="${dir == 'desc'}">descending</option>
-            </select>
+            <label>Keywords
+                <input type="text" name="q" placeholder="Title, description, location" th:value="${q}">
+            </label>
+            <label>Category
+                <input type="text" name="category" th:value="${category}">
+            </label>
+            <label>Status
+                <select name="status">
+                    <option value="" th:selected="${status == ''}">Any status</option>
+                    <option value="DRAFT" th:selected="${status == 'DRAFT'}">Draft</option>
+                    <option value="REVIEW" th:selected="${status == 'REVIEW'}">Under review</option>
+                    <option value="PUBLISHED" th:selected="${status == 'PUBLISHED'}">Published</option>
+                    <option value="REJECTED" th:selected="${status == 'REJECTED'}">Rejected</option>
+                    <option value="CANCELLED" th:selected="${status == 'CANCELLED'}">Cancelled</option>
+                </select>
+            </label>
+            <label>Starts after
+                <input type="datetime-local" name="from" th:value="${from}">
+            </label>
+            <label>Starts before
+                <input type="datetime-local" name="to" th:value="${to}">
+            </label>
+            <label>Sort by
+                <select name="sort">
+                    <option value="starts_at" th:selected="${sort == 'starts_at'}">Starts at</option>
+                    <option value="title" th:selected="${sort == 'title'}">Title</option>
+                    <option value="category" th:selected="${sort == 'category'}">Category</option>
+                    <option value="status" th:selected="${sort == 'status'}">Status</option>
+                    <option value="location" th:selected="${sort == 'location'}">Location</option>
+                </select>
+            </label>
+            <label>Direction
+                <select name="dir">
+                    <option value="asc" th:selected="${dir == 'asc'}">Ascending</option>
+                    <option value="desc" th:selected="${dir == 'desc'}">Descending</option>
+                </select>
+            </label>
             <button type="submit">Search</button>
         </form>
 
@@ -53,10 +68,10 @@
             </article>
         </div>
 
-        <nav class="pagination">
-            <a th:if="${result.hasPrevious()}" th:href="@{/events/search(q=${q},category=${category},status=${status},sort=${sort},dir=${dir},page=${result.page - 1},size=${result.size})}">Prev</a>
+        <nav class="pagination" aria-label="Search result pages">
+            <a th:if="${result.hasPrevious()}" th:href="@{/events/search(q=${q},category=${category},status=${status},from=${from},to=${to},sort=${sort},dir=${dir},page=${result.page - 1},size=${result.size})}">Previous page</a>
             <span th:text="${result.page + 1} + ' / ' + ${result.totalPages}">1 / 1</span>
-            <a th:if="${result.hasNext()}" th:href="@{/events/search(q=${q},category=${category},status=${status},sort=${sort},dir=${dir},page=${result.page + 1},size=${result.size})}">Next</a>
+            <a th:if="${result.hasNext()}" th:href="@{/events/search(q=${q},category=${category},status=${status},from=${from},to=${to},sort=${sort},dir=${dir},page=${result.page + 1},size=${result.size})}">Next page</a>
         </nav>
     </section>
 </main>

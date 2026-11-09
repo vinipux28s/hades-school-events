@@ -54,6 +54,24 @@ public class AccessPolicy {
                 && user.getId().equals(event.getOrganizerId());
     }
 
+    public boolean canViewEvent(AppUser user, SchoolEvent event) {
+        if (user == null || event == null) {
+            return false;
+        }
+        return canEditEvent(user, event) || switch (event.getStatus()) {
+            case PUBLISHED, CANCELLED, REJECTED -> true;
+            default -> false;
+        };
+    }
+
+    public SchoolEvent requireViewableEvent(AppUser user, UUID eventId) {
+        SchoolEvent event = requireLiveEvent(eventId);
+        if (!canViewEvent(user, event)) {
+            throw new AccessDeniedAppException("You are not allowed to view this event.");
+        }
+        return event;
+    }
+
     public boolean canViewAudit(AppUser user) {
         return user != null && AUDIT_READ_ROLES.contains(user.getRole());
     }

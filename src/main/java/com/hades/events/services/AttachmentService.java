@@ -79,8 +79,8 @@ public class AttachmentService {
         return attachment;
     }
 
-    public List<Attachment> forEvent(UUID eventId) {
-        accessPolicy.requireLiveEvent(eventId);
+    public List<Attachment> forEvent(UUID eventId, AppUser viewer) {
+        accessPolicy.requireViewableEvent(viewer, eventId);
         return attachmentRepository.findByEventId(eventId);
     }
 
@@ -89,7 +89,7 @@ public class AttachmentService {
         if (viewer == null) {
             throw new com.hades.events.exceptions.AccessDeniedAppException("Login is required to download files.");
         }
-        accessPolicy.requireLiveEvent(eventId);
+        accessPolicy.requireViewableEvent(viewer, eventId);
         Attachment attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new NotFoundException("Attachment not found."));
         if (!attachment.getEventId().equals(eventId)) {
@@ -110,6 +110,9 @@ public class AttachmentService {
     public void delete(AppUser actor, UUID eventId, UUID attachmentId) {
         Attachment attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new NotFoundException("Attachment not found."));
+        if (!attachment.getEventId().equals(eventId)) {
+            throw new NotFoundException("Attachment not found.");
+        }
         boolean uploader = attachment.getUploaderId().equals(actor.getId());
         boolean admin = accessPolicy.canManageUsers(actor);
         if (!uploader && !admin) {

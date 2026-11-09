@@ -84,7 +84,7 @@ public class EventService {
         recordInitialRevision(event, actor);
         auditService.record(
                 actor.getId(), actor.getDisplayName(), "CREATE", "Event", event.getId(),
-                EventSnapshots.encode(event));
+            EventSnapshots.created(event));
         if (event.getStatus() == EventStatus.PUBLISHED) {
             decisionRepository.insertDecision(UUID.randomUUID(), event.getId(), actor.getId(),
                     actor.getDisplayName(), EventStatus.DRAFT.name(), EventStatus.PUBLISHED.name(), Instant.now());

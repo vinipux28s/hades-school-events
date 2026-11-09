@@ -70,6 +70,19 @@ final class EventSnapshots {
         return diff.isEmpty() ? "no field changed" : diff.toString();
     }
 
+    static String created(SchoolEvent event) {
+        return String.join("; ",
+                createdValue("title", event.getTitle()),
+                createdValue("description", event.getDescription()),
+                createdValue("category", event.getCategory()),
+                createdValue("location", event.getLocation()),
+                createdValue("startsAt", String.valueOf(event.getStartsAt())),
+                createdValue("endsAt", String.valueOf(event.getEndsAt())),
+                createdValue("capacity", String.valueOf(event.getCapacity())),
+                createdValue("ticketPrice", event.getTicketPrice().toPlainString()),
+                createdValue("status", event.getStatus().name()));
+    }
+
     static boolean same(SchoolEvent before, SchoolEvent after) {
         return "no field changed".equals(diff(before, after));
     }
@@ -78,6 +91,10 @@ final class EventSnapshots {
         if (!before.equals(after)) {
             out.append(field).append(": '").append(before).append("' -> '").append(after).append("'; ");
         }
+    }
+
+    private static String createdValue(String field, String value) {
+        return field + ": (none) -> '" + value + "'";
     }
 
     private static String value(String[] parts, int index) {

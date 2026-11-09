@@ -46,8 +46,11 @@ body {
 }
 
 .topbar .account-bar {
-    flex-shrink: 0;
+    flex: 1 1 560px;
+    flex-wrap: wrap;
     gap: 10px;
+    min-width: 0;
+    justify-content: flex-end;
 }
 
 .topbar .account-bar > span {
@@ -404,6 +407,58 @@ textarea:focus-visible {
 .form-grid {
     display: grid;
     gap: 12px;
+}
+
+.filters {
+    align-items: end;
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    margin-bottom: 16px;
+}
+
+.attachment-section {
+    border-top: 1px solid var(--line);
+    margin-top: 28px;
+    padding-top: 24px;
+}
+
+.file-list,
+.file-upload {
+    display: grid;
+    gap: 12px;
+}
+
+.file-row {
+    align-items: center;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: space-between;
+    padding-top: 12px;
+}
+
+.file-description {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.file-description span,
+.file-upload .muted {
+    color: var(--muted);
+    font-size: 13px;
+    margin: 0;
+}
+
+.file-row form {
+    margin: 0;
+}
+
+.audit-details {
+    overflow-wrap: anywhere;
 }
 
 .meeting-section {
