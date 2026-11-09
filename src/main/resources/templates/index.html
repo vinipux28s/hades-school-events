@@ -8,9 +8,12 @@
 </head>
 <body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
 <header class="topbar">
-    <div>
-        <p class="eyebrow">Spring Boot MVC prototype</p>
-        <h1>Hades School Events</h1>
+    <div class="brand-lockup">
+        <span class="campus-mark" aria-hidden="true">H</span>
+        <div>
+            <p class="eyebrow">Campus calendar</p>
+            <h1>Hades School Events</h1>
+        </div>
     </div>
     <div class="account-bar">
         <span th:text="${currentUser.displayName + ' - ' + currentUser.role}">User</span>
@@ -23,7 +26,21 @@
     </div>
 </header>
 
-<main class="layout">
+<main class="page-shell">
+    <section class="campus-intro" aria-labelledby="campus-intro-title">
+        <div>
+            <p class="eyebrow">Life beyond the bell</p>
+            <h2 id="campus-intro-title">Good things happen after class.</h2>
+            <p>Find your next club meeting, workshop, or school-wide gathering.</p>
+        </div>
+        <div class="campus-intro-count">
+            <span>On the calendar</span>
+            <strong th:text="${eventViews.size()}">0</strong>
+            <span>events to explore</span>
+        </div>
+    </section>
+
+    <div class="layout">
     <section class="panel wide">
         <div class="section-title">
             <div>
@@ -135,6 +152,7 @@
             </article>
         </section>
     </aside>
+    </div>
 </main>
 </body>
 </html>
