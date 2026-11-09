@@ -8,8 +8,8 @@
 </head>
 <body th:classappend="${prefTheme == 'dark'} ? 'theme-dark'">
 <header class="topbar">
-    <div>
-        <a class="back-link" th:href="@{/}">Back to events</a>
+    <div class="page-heading">
+        <a class="back-link" th:href="@{/}"><span aria-hidden="true">←</span>Back to events</a>
         <h1 th:text="${view.event.title}">Event</h1>
     </div>
     <div class="account-bar">

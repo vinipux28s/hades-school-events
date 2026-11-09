@@ -30,9 +30,35 @@ body {
     border-bottom: 4px solid var(--accent);
     color: white;
     display: flex;
-    gap: 24px;
+    gap: 32px;
     justify-content: space-between;
-    padding: 20px clamp(16px, 4vw, 48px);
+    padding: 18px clamp(16px, 4vw, 48px);
+}
+
+.page-heading {
+    min-width: 0;
+}
+
+.topbar h1 {
+    line-height: 1.15;
+    max-width: 44ch;
+    overflow-wrap: anywhere;
+}
+
+.topbar .account-bar {
+    flex-shrink: 0;
+    gap: 10px;
+}
+
+.topbar .account-bar > span {
+    color: #d1e1d7;
+    white-space: nowrap;
+}
+
+.topbar .account-bar .secondary {
+    background: rgba(255, 255, 255, .1);
+    border: 1px solid rgba(255, 255, 255, .22);
+    color: #f4f8f3;
 }
 
 .brand-lockup {
@@ -89,9 +115,37 @@ a {
 }
 
 .back-link {
-    color: #c9d8ff;
-    display: inline-block;
-    margin-bottom: 8px;
+    align-items: center;
+    background: rgba(255, 255, 255, .1);
+    border: 1px solid rgba(255, 255, 255, .2);
+    border-radius: 999px;
+    color: #e2eee5;
+    display: inline-flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    min-height: 36px;
+    padding: 5px 12px;
+    text-decoration: none;
+}
+
+.back-link > span,
+.remove-from-collection > span {
+    font-size: 16px;
+    line-height: 1;
+}
+
+.remove-from-collection {
+    align-items: center;
+    border: 1px solid #cbd9ce;
+    display: inline-flex;
+    gap: 5px;
+    min-height: 36px;
+    padding: 6px 11px;
+    white-space: nowrap;
+}
+
+.remove-from-collection > span {
+    font-size: 18px;
 }
 
 .eyebrow {
@@ -875,6 +929,18 @@ textarea:focus-visible {
         margin-top: 16px;
     }
 
+    .topbar > .account-bar {
+        align-items: center;
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-start;
+    }
+
+    .topbar .account-bar > span {
+        white-space: normal;
+    }
+
     .page-shell {
         padding-top: 20px;
     }
@@ -995,6 +1061,37 @@ body.theme-dark .secondary {
 
 body.theme-dark .secondary:hover {
     background: #354b3c;
+}
+
+body.theme-dark .topbar .account-bar .secondary {
+    background: rgba(255, 255, 255, .08);
+    border-color: rgba(255, 255, 255, .2);
+    color: #e6eee6;
+}
+
+body.theme-dark .remove-from-collection {
+    background: #2a3b30;
+    border-color: #405847;
+    color: #dce9dd;
+}
+
+@media (hover: hover) {
+    .back-link:hover {
+        background: rgba(255, 255, 255, .18);
+        color: white;
+    }
+
+    .topbar .account-bar .secondary:hover {
+        background: rgba(255, 255, 255, .18);
+    }
+
+    .remove-from-collection:hover {
+        background: #d8e5da;
+    }
+
+    body.theme-dark .remove-from-collection:hover {
+        background: #354b3c;
+    }
 }
 
 body.theme-dark input,

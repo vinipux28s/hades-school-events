@@ -21,7 +21,7 @@
                 <td th:text="${event.status}">Status</td>
                 <td>
                     <form method="post" th:attr="action=@{/collections/{cid}/items/{eid}/remove(cid=${cid},eid=${event.id})}">
-                        <button type="submit" class="button secondary">Remove</button>
+                        <button type="submit" class="button secondary remove-from-collection"><span aria-hidden="true">×</span>Remove</button>
                     </form>
                 </td>
             </tr>
