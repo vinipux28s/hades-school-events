@@ -5,7 +5,6 @@ import com.hades.events.exceptions.BadRequestException;
 import com.hades.events.exceptions.NotFoundException;
 import com.hades.events.models.AppUser;
 import com.hades.events.models.SchoolEvent;
-import com.hades.events.repositories.EventRepository;
 import com.hades.events.repositories.FavoritesRepository;
 import java.util.List;
 import java.util.UUID;
@@ -17,21 +16,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class FavoritesService {
     private final FavoritesRepository favoritesRepository;
     private final AccessPolicy accessPolicy;
-    private final EventRepository eventRepository;
 
-    public FavoritesService(
-            FavoritesRepository favoritesRepository,
-            AccessPolicy accessPolicy,
-            EventRepository eventRepository) {
+    public FavoritesService(FavoritesRepository favoritesRepository, AccessPolicy accessPolicy) {
         this.favoritesRepository = favoritesRepository;
         this.accessPolicy = accessPolicy;
-        this.eventRepository = eventRepository;
     }
 
     @Transactional
     public boolean toggleFavorite(AppUser actor, UUID eventId) {
         accessPolicy.requireAuthenticated(actor);
-        accessPolicy.requireLiveEvent(eventId);
+        accessPolicy.requireViewableEvent(actor, eventId);
         if (favoritesRepository.isFavorite(actor.getId(), eventId)) {
             favoritesRepository.removeFavorite(actor.getId(), eventId);
             return false;
@@ -70,11 +64,7 @@ public class FavoritesService {
     @Transactional
     public void addToCollection(AppUser actor, UUID collectionId, UUID eventId) {
         requireOwnedCollection(actor, collectionId);
-        SchoolEvent event = eventRepository.findById(eventId)
-                .orElseThrow(() -> new NotFoundException("Event not found."));
-        if (event.getDeletedAt() != null) {
-            throw new NotFoundException("Event not found.");
-        }
+        accessPolicy.requireViewableEvent(actor, eventId);
         if (!favoritesRepository.addToCollection(collectionId, eventId)) {
             throw new BadRequestException("This event is already in the collection.");
         }

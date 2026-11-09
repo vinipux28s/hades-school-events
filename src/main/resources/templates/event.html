@@ -14,6 +14,8 @@
     </div>
     <div class="account-bar">
         <span th:text="${currentUser.displayName + ' - ' + currentUser.role}">User</span>
+        <a class="button secondary" th:href="@{/favorites}">Favorites</a>
+        <a class="button secondary" th:href="@{/preferences}">Settings</a>
         <a class="button secondary" th:href="@{/reports}">Отчети</a>
         <form method="post" action="/logout">
             <button class="secondary" type="submit">Log out</button>
@@ -54,6 +56,40 @@
             </dl>
         </div>
 
+        <details class="event-edit" th:if="${canManageThisEvent}">
+            <summary>Edit event details</summary>
+            <form method="post" class="form-grid"
+                  th:action="@{/events/{id}/edit(id=${view.event.id})}">
+                <input type="hidden" name="organizerId" th:value="${editForm.organizerId}">
+                <input type="hidden" name="expectedLockVersion" th:value="${view.event.lockVersion}">
+                <label>Title
+                    <input name="title" th:value="${editForm.title}" maxlength="80" required>
+                </label>
+                <label>Description
+                    <textarea name="description" rows="4" maxlength="4000" required th:text="${editForm.description}"></textarea>
+                </label>
+                <label>Category
+                    <input name="category" th:value="${editForm.category}" required>
+                </label>
+                <label>Location
+                    <input name="location" th:value="${editForm.location}" required>
+                </label>
+                <label>Capacity
+                    <input type="number" name="capacity" min="1" th:value="${editForm.capacity}" required>
+                </label>
+                <label>Ticket price
+                    <input type="number" name="ticketPrice" min="0" step="0.01" th:value="${editForm.ticketPrice}" required>
+                </label>
+                <label>Starts
+                    <input type="datetime-local" name="startsAt" th:value="${#temporals.format(editForm.startsAt, 'yyyy-MM-dd''T''HH:mm')}" required>
+                </label>
+                <label>Ends
+                    <input type="datetime-local" name="endsAt" th:value="${#temporals.format(editForm.endsAt, 'yyyy-MM-dd''T''HH:mm')}" required>
+                </label>
+                <button type="submit">Save event</button>
+            </form>
+        </details>
+
         <div class="actions">
             <form method="post" th:action="@{/events/{id}/registrations(id=${view.event.id})}">
                 <button type="submit" th:disabled="${view.event.status.name() != 'PUBLISHED'}">Register</button>
@@ -64,7 +100,21 @@
             <form method="post" th:action="@{/events/{id}/cancel(id=${view.event.id})}" th:if="${canManageEvents}">
                 <button class="danger" type="submit" th:disabled="${view.event.status.name() == 'CANCELLED'}">Cancel Event</button>
             </form>
+            <form method="post" th:action="@{/events/{eventId}/favorite(eventId=${view.event.id})}">
+                <button class="secondary" type="submit"
+                        th:text="${eventFavorite ? 'Remove favorite' : 'Add to favorites'}">Add to favorites</button>
+            </form>
         </div>
+
+        <div class="collection-actions" th:if="${!collections.isEmpty()}">
+            <span class="muted">Save to a collection</span>
+            <form method="post" th:each="collection : ${collections}"
+                  th:action="@{/collections/{collectionId}/items(collectionId=${collection.id})}">
+                <input type="hidden" name="eventId" th:value="${view.event.id}">
+                <button class="secondary" type="submit" th:text="${collection.name}">Collection</button>
+            </form>
+        </div>
+        <a class="collection-link" th:if="${collections.isEmpty()}" th:href="@{/favorites}">Create a collection</a>
 
         <section class="meeting-section">
             <p class="eyebrow">Jitsi Meet</p>
@@ -120,6 +170,101 @@
                 </label>
                 <p class="muted">PDF, images, text, spreadsheets, documents, or ZIP. Maximum 2 MB.</p>
                 <button type="submit">Upload file</button>
+            </form>
+        </section>
+
+        <section class="discussion-section" id="comments">
+            <div class="section-title">
+                <div>
+                    <p class="eyebrow">Community</p>
+                    <h2>Comments <span class="muted" th:text="${comments.totalItems}">0</span></h2>
+                </div>
+            </div>
+            <p class="empty" th:if="${comments.comments.isEmpty()}">No comments yet. Start the discussion.</p>
+            <div class="comment-list" th:unless="${comments.comments.isEmpty()}">
+                <article class="comment-thread" th:each="comment : ${comments.comments}">
+                    <div class="comment-entry">
+                        <div class="comment-heading">
+                            <strong th:text="${comment.authorName}">Author</strong>
+                            <time th:text="${#temporals.format(comment.createdAt.atZone(T(java.time.ZoneId).systemDefault()), 'yyyy-MM-dd HH:mm')}">Date</time>
+                        </div>
+                        <p th:text="${comment.body}">Comment body</p>
+                        <span class="muted" th:if="${comment.editedAt != null}">Edited</span>
+                        <div class="comment-actions">
+                            <details th:if="${comment.authorId == currentUser.id}">
+                                <summary>Edit</summary>
+                                <form method="post" class="form-grid"
+                                      th:action="@{/comments/{id}/edit(id=${comment.id})}">
+                                    <input type="hidden" name="eventId" th:value="${view.event.id}">
+                                    <input type="hidden" name="page" th:value="${comments.page}">
+                                    <label>Edit comment
+                                        <textarea name="body" maxlength="2000" required th:text="${comment.body}"></textarea>
+                                    </label>
+                                    <button type="submit">Save comment</button>
+                                </form>
+                            </details>
+                            <form method="post"
+                                  th:if="${comment.authorId == currentUser.id or canManageUsers}"
+                                  th:action="@{/comments/{id}/delete(id=${comment.id})}">
+                                <input type="hidden" name="eventId" th:value="${view.event.id}">
+                                <input type="hidden" name="page" th:value="${comments.page}">
+                                <button class="link-button" type="submit">Delete</button>
+                            </form>
+                        </div>
+                    </div>
+                    <div class="comment-replies" th:each="reply : ${comments.replies}" th:if="${reply.parentId == comment.id}">
+                        <article class="comment-entry">
+                            <div class="comment-heading">
+                                <strong th:text="${reply.authorName}">Author</strong>
+                                <time th:text="${#temporals.format(reply.createdAt.atZone(T(java.time.ZoneId).systemDefault()), 'yyyy-MM-dd HH:mm')}">Date</time>
+                            </div>
+                            <p th:text="${reply.body}">Reply</p>
+                            <span class="muted" th:if="${reply.editedAt != null}">Edited</span>
+                            <div class="comment-actions">
+                                <details th:if="${reply.authorId == currentUser.id}">
+                                    <summary>Edit</summary>
+                                    <form method="post" class="form-grid"
+                                          th:action="@{/comments/{id}/edit(id=${reply.id})}">
+                                        <input type="hidden" name="eventId" th:value="${view.event.id}">
+                                        <input type="hidden" name="page" th:value="${comments.page}">
+                                        <label>Edit reply
+                                            <textarea name="body" maxlength="2000" required th:text="${reply.body}"></textarea>
+                                        </label>
+                                        <button type="submit">Save reply</button>
+                                    </form>
+                                </details>
+                                <form method="post"
+                                      th:if="${reply.authorId == currentUser.id or canManageUsers}"
+                                      th:action="@{/comments/{id}/delete(id=${reply.id})}">
+                                    <input type="hidden" name="eventId" th:value="${view.event.id}">
+                                    <input type="hidden" name="page" th:value="${comments.page}">
+                                    <button class="link-button" type="submit">Delete</button>
+                                </form>
+                            </div>
+                        </article>
+                    </div>
+                    <form method="post" class="reply-form" th:action="@{/events/{id}/comments(id=${view.event.id})}">
+                        <input type="hidden" name="parentId" th:value="${comment.id}">
+                        <input type="hidden" name="page" th:value="${comments.page}">
+                        <label>Reply to <span th:text="${comment.authorName}">author</span>
+                            <textarea name="body" maxlength="2000" rows="2" required></textarea>
+                        </label>
+                        <button class="secondary" type="submit">Reply</button>
+                    </form>
+                </article>
+            </div>
+            <nav class="pagination" th:if="${comments.totalPages > 1}" aria-label="Comment pages">
+                <a th:if="${comments.hasPrevious()}" th:href="@{/events/{id}(id=${view.event.id},commentsPage=${comments.page - 1})}#comments">Previous</a>
+                <span th:text="${comments.page + 1} + ' / ' + ${comments.totalPages}">1 / 1</span>
+                <a th:if="${comments.hasNext()}" th:href="@{/events/{id}(id=${view.event.id},commentsPage=${comments.page + 1})}#comments">Next</a>
+            </nav>
+            <form method="post" class="form-grid comment-compose"
+                  th:action="@{/events/{id}/comments(id=${view.event.id})}">
+                <input type="hidden" name="page" th:value="${comments.page}">
+                <label>Add a comment
+                    <textarea name="body" maxlength="2000" rows="3" required></textarea>
+                </label>
+                <button type="submit">Post comment</button>
             </form>
         </section>
     </section>

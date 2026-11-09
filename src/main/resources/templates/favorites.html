@@ -2,6 +2,7 @@
 <html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Favorites - Hades</title>
     <link rel="stylesheet" th:href="@{/styles.css}">
 </head>
@@ -11,36 +12,46 @@
     <div class="account-bar"><a class="button secondary" th:href="@{/}">Back to events</a></div>
 </header>
 <main class="layout">
-    <section class="panel">
+    <section class="panel wide">
+        <div th:if="${message}" class="flash success" th:text="${message}"></div>
+        <div th:if="${error}" class="flash error" th:text="${error}"></div>
         <h2>My favorites</h2>
         <div class="empty" th:if="${events.isEmpty()}">No favorites yet.</div>
         <div class="grid" th:unless="${events.isEmpty()}">
             <article class="card" th:each="event : ${events}">
                 <h3><a th:href="@{/events/{id}(id=${event.id})}" th:text="${event.title}">Event</a></h3>
                 <span class="badge" th:text="${event.status}">STATUS</span>
-                <form method="post" th:action="@{/collections}">
-                    <input type="text" name="name" placeholder="New collection name" required>
-                    <button type="submit" class="button secondary">Create collection</button>
-                </form>
-                <form method="post" th:attr="action=@{/collection-add(id=${event.id})}">
-                    <select name="collectionId">
-                        <option th:each="collection : ${collections}" th:value="${collection.id}" th:text="${collection.name}">Collection</option>
-                    </select>
-                    <button type="submit" class="button secondary">Add to collection</button>
+                <div class="collection-actions" th:if="${!collections.isEmpty()}">
+                    <form method="post" th:each="collection : ${collections}"
+                          th:action="@{/collections/{collectionId}/items(collectionId=${collection.id})}">
+                        <input type="hidden" name="eventId" th:value="${event.id}">
+                        <button class="secondary" type="submit" th:text="${'Add to ' + collection.name}">Add to collection</button>
+                    </form>
+                </div>
+                <form method="post" th:action="@{/events/{eventId}/favorite(eventId=${event.id})}">
+                    <button class="link-button" type="submit">Remove favorite</button>
                 </form>
             </article>
         </div>
     </section>
+    <aside class="stack">
     <section class="panel">
         <h2>My collections</h2>
+        <form method="post" th:action="@{/collections}" class="form-grid">
+            <label>New collection
+                <input type="text" name="name" maxlength="80" required>
+            </label>
+            <button type="submit">Create collection</button>
+        </form>
         <div class="empty" th:if="${collections.isEmpty()}">No collections yet.</div>
-        <ul>
-            <li th:each="collection : ${collections}">
+        <div class="collection-list">
+            <article class="list-row" th:each="collection : ${collections}">
                 <a th:href="@{/collections/{id}(id=${collection.id})}" th:text="${collection.name}">Collection</a>
                 <span th:text="${' (' + collection.itemCount + ' items)'}"></span>
-            </li>
-        </ul>
+            </article>
+        </div>
     </section>
+    </aside>
 </main>
 </body>
 </html>

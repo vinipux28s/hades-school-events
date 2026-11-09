@@ -2,6 +2,7 @@
 <html lang="en" th:lang="${prefLocale}" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Preferences - Hades</title>
     <link rel="stylesheet" th:href="@{/styles.css}">
 </head>
@@ -12,6 +13,8 @@
 </header>
 <main class="layout">
     <section class="panel">
+    <div th:if="${message}" class="flash success" th:text="${message}"></div>
+    <div th:if="${error}" class="flash error" th:text="${error}"></div>
         <form method="post" th:action="@{/preferences}" class="form-grid">
             <label>Theme
                 <select name="theme">
@@ -35,6 +38,7 @@
                     <option value="NONE" th:selected="${preferences.preferredNotificationChannel == 'NONE'}">None</option>
                 </select>
             </label>
+            <p class="muted">Email delivery is not configured in this MVC app; choosing Email keeps notifications in the inbox.</p>
             <button type="submit">Save preferences</button>
         </form>
         <p class="eyebrow" th:text="'Current page size: ' + ${preferences.pageSize} + ' / theme: ' + ${prefTheme}">Current</p>

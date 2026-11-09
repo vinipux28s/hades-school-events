@@ -401,6 +401,30 @@ class FeatureCoverageTests {
                 .noneMatch(item -> item.getId().equals(comment.getId()));
     }
 
+        @Test
+        void commentPagesKeepRepliesWithTheirRootAndRenderThreadControls() throws Exception {
+                AppUser admin = user();
+                AppUser student = student();
+                SchoolEvent event = createPublished("Threaded " + suffix(), admin, LocalDateTime.now().plusDays(6));
+                var firstRoot = commentService.add(student, event.getId(), "First thread", null);
+                var reply = commentService.add(admin, event.getId(), "Reply in first thread", firstRoot.getId());
+                var secondRoot = commentService.add(student, event.getId(), "Second thread", null);
+
+                var firstPage = commentService.list(event.getId(), 0, 1);
+                var secondPage = commentService.list(event.getId(), 1, 1);
+                assertThat(firstPage.comments()).extracting("id").containsExactly(firstRoot.getId());
+                assertThat(firstPage.replies()).extracting("id").containsExactly(reply.getId());
+                assertThat(secondPage.comments()).extracting("id").containsExactly(secondRoot.getId());
+                assertThat(secondPage.replies()).isEmpty();
+
+                mockMvc.perform(get("/events/" + event.getId()).session(login("alex@student.local")))
+                                .andExpect(status().isOk())
+                                .andExpect(content().string(containsString("First thread")))
+                                .andExpect(content().string(containsString("Reply in first thread")))
+                                .andExpect(content().string(containsString("Post comment")))
+                                .andExpect(content().string(containsString("Reply")));
+        }
+
     // 13 - favorites and collections
     @Test
     void favoritesAndCollectionsRejectDuplicatesAndForeignAccess() {
@@ -418,6 +442,36 @@ class FeatureCoverageTests {
                 .isInstanceOf(AccessDeniedAppException.class);
     }
 
+    @Test
+    void favoritesAndCollectionActionsAreReachableFromMvc() throws Exception {
+        AppUser student = student();
+        SchoolEvent event = createPublished("Saved event " + suffix(), user(), LocalDateTime.now().plusDays(9));
+        MockHttpSession session = login("alex@student.local");
+        String collectionName = "MVC picks " + suffix();
+
+        mockMvc.perform(get("/").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"/favorites\"")))
+                .andExpect(content().string(containsString("href=\"/preferences\"")));
+        mockMvc.perform(get("/events/" + event.getId()).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Add to favorites")));
+        mockMvc.perform(post("/events/" + event.getId() + "/favorite").session(session))
+                .andExpect(status().is3xxRedirection());
+        mockMvc.perform(post("/collections").session(session).param("name", collectionName))
+                .andExpect(status().is3xxRedirection());
+        UUID collectionId = favoritesService.collectionsOf(student).stream()
+                .filter(row -> row.name().equals(collectionName))
+                .findFirst().orElseThrow().id();
+        mockMvc.perform(post("/collections/" + collectionId + "/items")
+                        .session(session).param("eventId", event.getId().toString()))
+                .andExpect(status().is3xxRedirection());
+        mockMvc.perform(get("/favorites").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(event.getTitle())))
+                .andExpect(content().string(containsString(collectionName)));
+    }
+
     // 14 - user preferences
     @Test
     void preferencesPersistAndValidateValues() {
@@ -432,6 +486,70 @@ class FeatureCoverageTests {
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> preferencesService.update(student, null, null, 500, null))
                 .isInstanceOf(BadRequestException.class);
+    }
+
+        @Test
+        void noneNotificationPreferenceSuppressesNewInboxMessages() {
+                AppUser student = student();
+                SchoolEvent event = createPublished("No inbox alert " + suffix(), user(), LocalDateTime.now().plusDays(2));
+                int previousCount = notificationService.forUser(student.getId()).size();
+                preferencesService.update(student, null, null, null, "NONE");
+
+                notificationService.notify(student.getId(), event.getId(), NotificationType.EVENT_PUBLISHED,
+                                "Suppressed", "This should not reach the inbox.");
+
+                assertThat(notificationService.forUser(student.getId())).hasSize(previousCount);
+                preferencesService.update(student, null, null, null, "IN_APP");
+        }
+
+    @Test
+    void preferencesPageSavesValuesThroughMvc() throws Exception {
+        AppUser student = student();
+        MockHttpSession session = login("alex@student.local");
+        mockMvc.perform(get("/preferences").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Notification channel")));
+        mockMvc.perform(post("/preferences").session(session)
+                        .param("theme", "dark")
+                        .param("locale", "bg")
+                        .param("pageSize", "7")
+                        .param("channel", "IN_APP"))
+                .andExpect(status().is3xxRedirection());
+        var saved = preferencesService.forUser(student);
+        assertThat(saved.getTheme()).isEqualTo("dark");
+        assertThat(saved.getLocale()).isEqualTo("bg");
+        assertThat(saved.getPageSize()).isEqualTo(7);
+    }
+
+    @Test
+    void eventEditFormUpdatesValuesAndWritesAuditDiff() throws Exception {
+        AppUser admin = user();
+        SchoolEvent event = createPublished("Before edit " + suffix(), admin, LocalDateTime.now().plusDays(5));
+        MockHttpSession session = login("admin@hades.local");
+        String updatedTitle = "After edit " + suffix();
+
+        mockMvc.perform(get("/events/" + event.getId()).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Edit event details")))
+                .andExpect(content().string(containsString("expectedLockVersion")));
+        mockMvc.perform(post("/events/" + event.getId() + "/edit").session(session)
+                        .param("organizerId", admin.getId().toString())
+                        .param("expectedLockVersion", "0")
+                        .param("title", updatedTitle)
+                        .param("description", "Updated description")
+                        .param("category", "Arts")
+                        .param("location", "Library")
+                        .param("capacity", "15")
+                        .param("ticketPrice", "3.50")
+                        .param("startsAt", "2026-12-01T10:00")
+                        .param("endsAt", "2026-12-01T12:00"))
+                .andExpect(status().is3xxRedirection());
+
+        assertThat(eventService.get(event.getId()).getTitle()).isEqualTo(updatedTitle);
+        assertThat(auditService.forAdmin(admin.getId(), null, null, "Event", admin))
+                .anyMatch(entry -> entry.getEntityId().equals(event.getId())
+                        && entry.getAction().equals("UPDATE")
+                        && entry.getDetails().contains("title: '" + event.getTitle() + "' -> '" + updatedTitle + "'"));
     }
 
     // 15 - soft delete and trash

@@ -34,6 +34,7 @@ public class HomeController {
     private final com.hades.events.services.FavoritesService favoritesService;
     private final CurrentUser currentUser;
     private final AccessPolicy accessPolicy;
+    private final com.hades.events.services.PreferencesService preferencesService;
 
     public HomeController(
             UserService userService,
@@ -45,7 +46,8 @@ public class HomeController {
             com.hades.events.services.AttachmentService attachmentService,
             com.hades.events.services.FavoritesService favoritesService,
             CurrentUser currentUser,
-            AccessPolicy accessPolicy) {
+            AccessPolicy accessPolicy,
+            com.hades.events.services.PreferencesService preferencesService) {
         this.userService = userService;
         this.eventService = eventService;
         this.registrationService = registrationService;
@@ -56,6 +58,7 @@ public class HomeController {
         this.favoritesService = favoritesService;
         this.currentUser = currentUser;
         this.accessPolicy = accessPolicy;
+        this.preferencesService = preferencesService;
     }
 
     @GetMapping("/")
@@ -99,14 +102,25 @@ public class HomeController {
         model.addAttribute("registrations", registrationService.forEventView(id));
         model.addAttribute("meeting", onlineMeetingService.findForEvent(id).orElse(null));
         model.addAttribute("canCreateOnlineMeeting", userService.isAdmin(user));
-        model.addAttribute("comments", commentService.list(id, commentsPage, 10));
+        model.addAttribute("comments", commentService.list(
+            id, commentsPage, preferencesService.forUser(user).getPageSize()));
         try {
             model.addAttribute("attachments", attachmentService.forEvent(id, user));
         } catch (RuntimeException exception) {
             model.addAttribute("attachments", List.of());
         }
         model.addAttribute("eventFavorite", favoritesService.isFavorite(user, id));
-        com.hades.events.models.EventForm editForm = new com.hades.events.models.EventForm();
+        model.addAttribute("collections", favoritesService.collectionsOf(user));
+        EventForm editForm = new EventForm();
+        editForm.setOrganizerId(view.event().getOrganizerId());
+        editForm.setTitle(view.event().getTitle());
+        editForm.setDescription(view.event().getDescription());
+        editForm.setCategory(view.event().getCategory());
+        editForm.setLocation(view.event().getLocation());
+        editForm.setCapacity(view.event().getCapacity());
+        editForm.setTicketPrice(view.event().getTicketPrice());
+        editForm.setStartsAt(view.event().getStartsAt());
+        editForm.setEndsAt(view.event().getEndsAt());
         model.addAttribute("editForm", editForm);
         return "event";
     }

@@ -8,7 +8,9 @@ import com.hades.events.models.EventComment;
 import com.hades.events.repositories.CommentRepository;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,20 +33,24 @@ public class CommentService {
                 .filter(comment -> !comment.isDeleted())
                 .toList();
         int safeSize = Math.min(Math.max(size, 1), 50);
-        int totalPages = Math.max(1, (int) Math.ceil(all.size() / (double) safeSize));
+        List<EventComment> roots = all.stream().filter(comment -> comment.getParentId() == null).toList();
+        int totalPages = Math.max(1, (int) Math.ceil(roots.size() / (double) safeSize));
         int safePage = Math.min(Math.max(page, 0), totalPages - 1);
         int from = safePage * safeSize;
-        int to = Math.min(from + safeSize, all.size());
-        List<EventComment> visible = all.subList(from, to);
-        // replies are kept next to their parent: one level of threading
-        List<EventComment> roots = visible.stream().filter(comment -> comment.getParentId() == null).toList();
-        List<EventComment> replies = visible.stream().filter(comment -> comment.getParentId() != null).toList();
-        return new PagedComments(roots, replies, all.size(), safePage, safeSize, totalPages);
+        int to = Math.min(from + safeSize, roots.size());
+        List<EventComment> visibleRoots = roots.subList(from, to);
+        Set<UUID> visibleRootIds = visibleRoots.stream()
+            .map(EventComment::getId)
+            .collect(Collectors.toSet());
+        List<EventComment> replies = all.stream()
+            .filter(comment -> comment.getParentId() != null && visibleRootIds.contains(comment.getParentId()))
+            .toList();
+        return new PagedComments(visibleRoots, replies, roots.size(), safePage, safeSize, totalPages);
     }
 
     @Transactional
     public EventComment add(AppUser actor, UUID eventId, String body, UUID parentId) {
-        accessPolicy.requireLiveEvent(eventId);
+        accessPolicy.requireViewableEvent(actor, eventId);
         accessPolicy.requireAuthenticated(actor);
         String cleaned = body == null ? "" : body.strip();
         if (cleaned.isEmpty()) {
